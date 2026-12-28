@@ -14,12 +14,13 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import QWidget
 
-from . import agenda, gmail, icons, voice
+from . import agenda, gmail, icons, spotify, voice
 from .touch import TouchButton
 
 WHATSAPP = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
 WHATSAPP_STORE = "ms-windows-store://pdp/?ProductId=9NKSQGP7F2NH"
 NOTIFICATIONS = "ms-settings:privacy-notifications"
+SPOTIFY = ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify.Spotify", "Spotify")  # Store, or from the site
 DISCORD = "com.squirrel.Discord.Discord"
 GREEN, GREY, ORANGE = QColor("#32d74b"), QColor(245, 245, 247, 150), QColor("#ff9f0a")
 ROW, TOP, WIDTH = 74, 84, 520
@@ -31,6 +32,11 @@ class State:
     button: str
     ready: bool = False
     action: str = ""  # what the button does
+
+
+def spotify_logo():
+    """The installed program's icon, or None."""
+    return next(filter(None, map(icons.of_app, SPOTIFY)), None)
 
 
 def _output(command: list[str], timeout: float = 20) -> str:
@@ -75,7 +81,7 @@ def whatsapp_state() -> State:
         return State("Falta o WhatsApp para Windows, da Microsoft Store", "Instalar", action=WHATSAPP_STORE)
     if found.get("access") != "Allowed":
         return State("Permita que aplicativos vejam as notificações", "Permitir", action=NOTIFICATIONS)
-    return State("Avisos ligados. Se ainda não entrou, abra e leia o QR code", "Abrir", True,
+    return State("Avisos ligados. Para entrar, abra e leia o QR code", "Abrir", True,
                  "shell:AppsFolder\\" + WHATSAPP)
 
 
@@ -89,15 +95,15 @@ def connect_claude() -> None:
 class Accounts(QWidget):
     found = Signal(str, object)
 
-    def __init__(self, ask_discord, ask_calendar, discord_known, ask_gmail=lambda: None):
+    def __init__(self, ask_discord, ask_calendar, discord_known, ask_gmail=lambda: None, ask_spotify=lambda: None):
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle("Contas da ilha")
         self._discord_known, self._drag, self._checking = discord_known, None, False
-        self._own = {"claude": connect_claude, "discord": ask_discord, "agenda": ask_calendar, "gmail": ask_gmail}
+        self._own = {"claude": connect_claude, "discord": ask_discord, "agenda": ask_calendar, "gmail": ask_gmail, "spotify": ask_spotify}
         self.rows = {"claude": ("Claude", None, "#d97757"), "whatsapp": ("WhatsApp", WHATSAPP, "#25d366"),
                      "discord": ("Discord", DISCORD, "#5865f2"), "agenda": ("Agenda", None, "#ff453a"),
-                     "gmail": ("Gmail", None, "#c5221f")}
+                     "gmail": ("Gmail", None, "#c5221f"), "spotify": ("Spotify", None, "#1db954")}
         self.states = {key: State("Verificando…", "…") for key in self.rows}
         self.setFixedSize(WIDTH, TOP + ROW * len(self.rows) + 56)
         self.buttons = {}
@@ -131,6 +137,8 @@ class Accounts(QWidget):
                    else State("Google Agenda ou Outlook, pelo endereço iCal", "Conectar", action="agenda"))
         self._show("gmail", State("Conectado. Avisa quando chega e-mail", "Trocar", True, "gmail") if gmail.STORE.exists()
                    else State("Veja e responda e-mails, com uma senha de app", "Conectar", action="gmail"))
+        self._show("spotify", State("Conectado. Playlists e próximas músicas", "Trocar", True, "spotify") if spotify.Spotify.known()
+                   else State("Veja as playlists e a fila, com o Premium", "Conectar", action="spotify"))
         if self._checking:
             return
         self._checking = True
@@ -194,7 +202,7 @@ class Accounts(QWidget):
         self._write(p, QRectF(28, 44, 420, 22), "Conecte só o que quiser usar.", 13, GREY)
         for n, (key, (name, app, color)) in enumerate(self.rows.items()):
             y, state = TOP + ROW * n, self.states[key]
-            logo = icons.of_app(app) if app else None
+            logo = spotify_logo() if key == "spotify" else icons.of_app(app) if app else None
             place = QRectF(28, y + 17, 38, 38)
             if logo:
                 p.drawImage(place, logo)

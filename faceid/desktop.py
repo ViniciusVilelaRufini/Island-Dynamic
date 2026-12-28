@@ -36,13 +36,14 @@ from .island import FAILED, IDLE, SCANNING, SUCCESS, Island
 from . import agenda, gmail, icons, plugins, resumo, speech, temas, texto, voice
 from .antigravity import APP as ANTIGRAVITY, Antigravity, Dictation
 from .atalho import Shortcut
-from .contas import WHATSAPP, Accounts
+from .contas import WHATSAPP, Accounts, spotify_logo
 from .claude_code import APP as CLAUDE, ClaudeCode, Session
 from .discord import Call, Discord, valid_id
 from .downloads import Downloads, size_text
-from .conversa import Conversation, People, paint_person
+from .conversa import Conversation, People, Tunes, paint_person
 from .fotos import Photo
 from .respostas import Suggestions, order
+from . import spotify
 from .media import Media, Song, accent
 from .touch import TouchButton
 from .voice import VoiceJob
@@ -56,17 +57,18 @@ AGENT = "agent"  # Antigravity, and Claude Code inside it
 REPLY = "reply"  # a message, and what to answer
 CHAT = "chat"  # the written conversation with the island
 CHATS = "chats"  # what people wrote on WhatsApp
-PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT, CHATS)
+TUNES = "tunes"  # Spotify's playlists and next songs
+PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES)
 DISCORD, DEVELOPERS = "com.squirrel.Discord.Discord", "https://discord.com/developers/applications"
 LISTENING, WORKING, BUSY, ANSWER = "listening", "working", "busy", "answer"
 VOICE = (LISTENING, WORKING, BUSY, ANSWER)
-STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, WAITING, ANSWER)  # nothing moves once the capsule settles
+STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES, WAITING, ANSWER)  # nothing moves once the capsule settles
 TOP = 4
 POSITION = config.DATA_DIR / "posicao.json"
 NO_SHORTCUT = config.DATA_DIR / "sem_atalho"  # exists when Ctrl + Windows was turned off
 SHOW = config.DATA_DIR / "mostrar"  # written when the island is opened a second time
 EDGE = 8  # kept free at the sides and at the bottom of the screen
-_PANEL = (700.0, 152.0, 40.0)
+_PANEL = (752.0, 152.0, 40.0)
 _TALK = 520.0  # width of a spoken answer
 # The menu lies down: picture on the left, controls on the right. With a video, a song, or neither (a clock):
 # height, where the controls start, then the top of: names, progress, player buttons and volume, round buttons.
@@ -76,7 +78,7 @@ _SCAN = (208.0, 204.0, 46.0)
 _ANSWER_MARGIN = 84
 _LINE, _LINES = 42.0, 3  # each session in the panel, and how many are seen at once
 _SIZES = {IDLE: (116.0, 30.0, 15.0), MENU: _PANEL, MUSIC: (196.0, 34.0, 17.0), TRACK: (344.0, 84.0, 30.0),
-          NOTICE: (344.0, 84.0, 30.0), TIMER: (590.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), CHATS: (700.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
+          NOTICE: (344.0, 84.0, 30.0), TIMER: (590.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), CHATS: (700.0, 276.0, 40.0), TUNES: (700.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
           WORKING: (460.0, 104.0, 36.0), BUSY: (268.0, 38.0, 19.0)}
 _HOVER = {IDLE: (132.0, 34.0, 17.0), MUSIC: (212.0, 38.0, 19.0)}
 # The cover travels between these places: from left, top, width, height, corner, opacity.
@@ -164,7 +166,7 @@ def _ramp(t: float, start: float, length: float) -> float:
 
 
 class DesktopIsland(Island):
-    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer, make_photo=Photo):
+    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer, make_photo=Photo, tunes=None):
         super().__init__()
         # Before the window flags: Windows reads this only when the window is created.
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -173,7 +175,7 @@ class DesktopIsland(Island):
         self.setAttribute(Qt.WA_TranslucentBackground)  # clicks pass through the clear part
         self.setWindowTitle("Ilha")
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(740, 290)
+        self.setFixedSize(792, 290)
         self._spring = Spring(_SIZES[IDLE])
         self._art_at, self._bars_at = Spring((7.0, 5.0, 20.0, 20.0, 6.0, 0.0)), Spring((21.0, 15.0, 100.0, 0.0))
         # The round chat button beside the capsule: distance from its right edge, size, opacity.
@@ -258,12 +260,19 @@ class DesktopIsland(Island):
         self._looking: str | None = None  # the Claude session opened in the panel
         self._first = 0  # the first line shown, when there are more than fit
         self._load_logo()
-        self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail) if x]
+        self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail, tunes) if x]
         self._make_writer, self._make_photo = make_writer, make_photo
         self._mail, self._make_answer, self._answers = mail, make_answer, []
         if mail:
             mail.arrived.connect(self.mail_came)
             mail.connected.connect(self._mail_answered)
+        self._spotify = tunes
+        if tunes:
+            tunes.playlists.connect(self._playlists_came)
+            tunes.coming.connect(self._next_came)
+            tunes.cover.connect(self._cover_came)
+            tunes.connected.connect(self._spotify_answered)
+            tunes.trouble.connect(self._spotify_trouble)
         if claude:
             claude.changed.connect(self.claude_changed)
             claude.done.connect(self.claude_done)
@@ -306,7 +315,8 @@ class DesktopIsland(Island):
         self.lock_btn = touch(_ICONS["lock"], "Bloquear o PC", self._lock, "round", "Bloquear")
         self.discord_btn = touch("", "Chamada do Discord", self.show_call, "round", "Discord", draw=self._draw_discord)
         self.agent_btn = touch("", "O que as IAs estão fazendo", self.show_agent, "round", "Antigravity", draw=self._draw_agent)
-        self._actions = (self.timer_btn, self.agenda_btn, self.discord_btn, self.talk_btn, self.agent_btn, self.lock_btn)
+        self.spotify_btn = touch("", "Playlists e próximas músicas", self.open_spotify, "round", "Spotify", draw=self._draw_spotify)
+        self._actions = (self.timer_btn, self.agenda_btn, self.discord_btn, self.spotify_btn, self.talk_btn, self.agent_btn, self.lock_btn)
         self._player_row = (self.previous_btn, self.play_btn, self.next_btn)
         for w in (*self._player_row, self.mute_btn, self.slider, *self._actions):
             w.setParent(self.menu)
@@ -410,8 +420,23 @@ class DesktopIsland(Island):
         for button, x, y, w in ((self.talk_send, 62, 220, 40), (self.talk_ideas, 202, 14, 92), (self.talk_open, 104, 13, 38), (self.talk_close, 62, 13, 38)):
             button.setParent(self.chats_page)
             button.setGeometry(int(wide) - x, y, w, 40 if y > 100 else 36)
+        self.tunes_page = QWidget(self)
+        self.tunes_page.setGeometry(int((self.width() - wide) / 2), TOP, int(wide), int(tall))
+        self.lists, self.coming = Tunes(self.tunes_page), Tunes(self.tunes_page)
+        self.lists.setGeometry(18, 60, 270, 192)
+        self.coming.setGeometry(306, 60, 376, 192)
+        self._covers: dict[str, QImage] = {}
+        self.lists.photos = self.coming.photos = self._covers
+        self.lists.chosen.connect(self._play_list)
+        self.coming.chosen.connect(self._play_next)
+        self.tunes_open = touch(_ICONS["open"], "Abrir o Spotify", self._open_spotify, "bare", size=15)
+        self.tunes_close = touch(_ICONS["close"], "Fechar", lambda: self.go(IDLE), "bare", size=12)
+        for button, x in ((self.tunes_open, 104), (self.tunes_close, 62)):
+            button.setParent(self.tunes_page)
+            button.setGeometry(int(wide) - x, 14, 38, 36)
+        self._ask_next = QTimer(self, singleShot=True, interval=1500, timeout=lambda: self._spotify.refresh(False))
         self._pages, self._fades = {MENU: self.menu, TIMER: self.timer_page, CALL: self.call_page, AGENT: self.agent_page,
-                                    REPLY: self.reply_page, CHAT: self.chat, CHATS: self.chats_page}, {}
+                                    REPLY: self.reply_page, CHAT: self.chat, CHATS: self.chats_page, TUNES: self.tunes_page}, {}
         for page in self._pages.values():
             effect = QGraphicsOpacityEffect(page, opacity=0.0)
             page.setGraphicsEffect(effect)
@@ -434,7 +459,7 @@ class DesktopIsland(Island):
         sound = left + 150 if song else left
         self.mute_btn.setGeometry(sound, player + 7, 34, 34)
         self.slider.setGeometry(sound + 38, player + 7, right - sound - 38, 34)
-        gap = (right - left - 5 * 56 - 80) // 5
+        gap = (right - left - 6 * 56 - 80) // 6
         x = left
         for button in self._actions:
             main = button is self.talk_btn
@@ -446,6 +471,7 @@ class DesktopIsland(Island):
     def _load_logo(self) -> None:
         for app in (DISCORD, ANTIGRAVITY, CLAUDE):
             icons.of_app(app)  # slow the first time, so not while the menu is opening
+        spotify_logo()
 
     def _draw_logo(self, p: QPainter, app: str, corner: float) -> None:
         logo = icons.of_app(app)
@@ -709,6 +735,8 @@ class DesktopIsland(Island):
             elif turned and self.state == TRACK:
                 self.go(TRACK)
                 self._collapse.start(3600)
+        if new and self.state == TUNES and self._spotify:
+            self._ask_next.start()
         if not self._timer.isActive():
             self._animate(self._spring.target)
 
@@ -1130,6 +1158,111 @@ class DesktopIsland(Island):
         p.drawText(QRectF(-w / 2 + 310, 16, 180, 32), Qt.AlignVCenter | Qt.AlignLeft,
                    QFontMetrics(font).elidedText(self._with, Qt.ElideRight, 180))
 
+    # ---- Spotify ----
+    def open_spotify(self) -> None:
+        if not (self._spotify and self._spotify.known()):
+            self.go(IDLE)
+            self.ask_spotify()
+            return
+        for part in (self.lists, self.coming):
+            if not part.rows:
+                part.empty = "Carregando…"
+        self.go(TUNES)
+        self._spotify.refresh()
+        if not self.underMouse():
+            self._close_menu.start(30000)
+
+    def ask_spotify(self) -> None:
+        if not self._spotify:
+            return
+        os.startfile(spotify.DASHBOARD)
+        text, ok = QInputDialog.getText(
+            None, "Conectar o Spotify",
+            "Abri no navegador a página do Spotify para criar a sua conexão.\n"
+            "O Spotify só permite isso em contas Premium. Lá:\n\n"
+            "1. Entre na sua conta e clique em “Create app”.\n"
+            "2. Dê o nome Ilha e uma descrição qualquer.\n"
+            f"3. Em “Redirect URIs”, adicione   {spotify.REDIRECT}\n"
+            "    Se perguntar qual API, marque “Web API”. Leia os termos e salve.\n"
+            "4. Copie o “Client ID” e cole aqui.\n\n"
+            "É só um código público. Não cole senha nem “Client Secret”.\n"
+            "Depois, o Spotify vai pedir para você autorizar no navegador.", QLineEdit.Normal, "", Qt.WindowStaysOnTopHint)
+        if not ok or not text.strip():
+            return
+        number = spotify.valid_id(text)
+        if number:
+            self._spotify.connect_with(number)
+            self._spotify_notice("Quase lá", "Autorize a Ilha na página do Spotify")
+        else:
+            self._spotify_notice("Código não reconhecido", "O Client ID tem 32 letras e números")
+
+    def _spotify_notice(self, title: str, text: str, action=None) -> None:
+        self.notify(Notice(title, text, image=spotify_logo(), symbol="play", color=QColor("#1db954"), action=action))
+
+    def _spotify_answered(self, ok: bool, text: str) -> None:
+        self._spotify_notice("Spotify conectado" if ok else "Spotify não conectado",
+                             "Clique para ver as suas playlists" if ok else text, self.open_spotify if ok else None)
+
+    def _spotify_trouble(self, text: str) -> None:
+        for part in (self.lists, self.coming):
+            if not part.rows:
+                part.empty = "Não deu para carregar"
+                part.update()
+        self._spotify_notice("Spotify", text)
+        if self.state == TUNES:
+            self.go(IDLE)  # which shows the notice
+
+    def _playlists_came(self, found: list) -> None:
+        self.lists.empty = "Nenhuma playlist"
+        self.lists.fill([(i.uri, i.name, i.about, i.cover, "") for i in found], self.lists.now)
+
+    def _next_came(self, found: list, context: str) -> None:
+        self.coming.empty = "Nada na fila. Escolha uma playlist"
+        self.coming.fill([(f"{n} {i.uri}", i.name, i.about, i.cover, clock(i.seconds) if i.seconds else "") for n, i in enumerate(found)], "")
+        self.lists.now = context
+        self.lists.update()
+
+    def _cover_came(self, address: str, image: QImage) -> None:
+        while len(self._covers) >= 500:
+            del self._covers[next(iter(self._covers))]
+        self._covers[address] = image
+        self.lists.update()
+        self.coming.update()
+
+    def _play_list(self, uri: str) -> None:
+        self.lists.now = uri
+        self.lists.update()
+        self._spotify.play(uri)
+
+    def _play_next(self, key: str) -> None:
+        n, uri = key.split(" ", 1)
+        self._spotify.play_next(int(n), uri)
+
+    def _open_spotify(self) -> None:
+        self.go(IDLE)
+        try:
+            os.startfile("spotify:")
+        except OSError:
+            self._spotify_notice("Spotify", "Não achei o Spotify instalado neste PC")
+
+    def _draw_spotify(self, p: QPainter) -> None:
+        logo = spotify_logo()
+        if logo:
+            self._paint_icon(p, logo, QRectF(-13, -13, 26, 26), 13)
+        else:
+            self._symbol(p, QRectF(-13, -13, 26, 26), _ICONS["play"], QColor("#1db954"), 18)
+
+    def _paint_tunes(self, p: QPainter, w: float) -> None:
+        p.setPen(QColor(255, 255, 255, 28))
+        p.drawLine(QPointF(-w / 2 + 297, 22), QPointF(-w / 2 + 297, 254))
+        logo = spotify_logo()
+        if logo:
+            self._paint_icon(p, logo, QRectF(-w / 2 + 26, 20, 24, 24), 12)
+        p.setFont(self._font(15, QFont.DemiBold))
+        p.setPen(QColor("#f5f5f7"))
+        for x, title in ((60 if logo else 26, "Playlists"), (314, "A seguir")):
+            p.drawText(QRectF(-w / 2 + x, 16, 200, 32), Qt.AlignVCenter | Qt.AlignLeft, title)
+
     # ---- the written conversation ----
     def _take_keyboard(self, wanted: bool) -> None:
         """The island never takes the keyboard from the program in use, except to type in the chat."""
@@ -1460,7 +1593,7 @@ class DesktopIsland(Island):
 
     def show_accounts(self) -> None:
         if self._accounts is None:
-            self._accounts = Accounts(self.ask_discord, self.ask_calendar, self._discord.known if self._discord else lambda: False, self.ask_gmail)
+            self._accounts = Accounts(self.ask_discord, self.ask_calendar, self._discord.known if self._discord else lambda: False, self.ask_gmail, self.ask_spotify)
         self._accounts.show()
         self._accounts.raise_()
         self._accounts.activateWindow()
@@ -2044,6 +2177,8 @@ class DesktopIsland(Island):
             pass  # its own widgets show everything
         elif state == CHATS:
             self._paint_chats(p, w)
+        elif state == TUNES:
+            self._paint_tunes(p, w)
         elif state == TRACK:
             self._paint_names(p, song, w, 124 if self._wide else 84, 19)
         elif state == MENU:
@@ -2139,7 +2274,7 @@ class DesktopIsland(Island):
             self._place_dot()
             self._animate(_SIZES[self.state])
         elif self.state in PAGES:
-            self._close_menu.start({REPLY: 8000, CHAT: 30000, CHATS: 30000}.get(self.state, 900))
+            self._close_menu.start({REPLY: 8000, CHAT: 30000, CHATS: 30000, TUNES: 6000}.get(self.state, 900))
         elif self.state == NOTICE:
             self._collapse.start(1500)
 
@@ -2219,6 +2354,7 @@ class DesktopIsland(Island):
         if self._latest:
             menu.addAction("Responder a última mensagem", lambda: self.open_letter(self._latest))
         menu.addAction("Conversas do WhatsApp", lambda: self.open_chats())
+        menu.addAction("Spotify", self.open_spotify)
         mine = menu.addMenu("Plugins")
 
         def fill() -> None:
@@ -2539,7 +2675,7 @@ def main() -> None:
     logging.getLogger("faster_whisper").setLevel(logging.WARNING)
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
-    island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(), mail=gmail.Gmail(),
+    island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(), mail=gmail.Gmail(), tunes=spotify.Spotify(),
                            agent=Antigravity() if Antigravity.installed() else None)
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Ilha.Digital")  # not grouped with other Python programs
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("ilha.ico"))))

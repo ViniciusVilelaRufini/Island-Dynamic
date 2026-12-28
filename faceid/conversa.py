@@ -203,3 +203,53 @@ class People(QWidget):
                 font.setWeight(QFont.DemiBold)
                 p.setFont(font)
                 p.drawText(QRectF(wide - 27, y + 25, 20, 18), Qt.AlignCenter, str(min(unread, 9)))
+
+
+class Tunes(People):
+    """Playlists or songs, with their covers: (identifier, name, about, cover, time)."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.empty = ""
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        font = QFont("Segoe UI Variable")
+
+        def write(box: QRectF, words: str, size: int, alpha: int, weight=QFont.Normal, flags=Qt.AlignLeft | Qt.AlignVCenter) -> None:
+            font.setPixelSize(size)
+            font.setWeight(weight)
+            p.setFont(font)
+            p.setPen(QColor(245, 245, 247, alpha))
+            p.drawText(box, flags, QFontMetrics(font).elidedText(" ".join(words.split()), Qt.ElideRight, int(box.width())))
+
+        if not self.rows:
+            write(QRectF(self.rect()), self.empty, 13, 130, flags=Qt.AlignCenter)
+        for place, (key, name, about, cover, length) in enumerate(self.rows[self._first:self._first + self.height() // self.ROW]):
+            y, wide, over = place * self.ROW, self.width(), place + self._first == self._over
+            if key == self.now or over:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 255, 255, 34 if key == self.now else 18))
+                p.drawRoundedRect(QRectF(0, y + 1, wide, self.ROW - 2), 14, 14)
+            box = QRectF(7, y + 6, 36, 36)
+            p.save()
+            shape = QPainterPath()
+            shape.addRoundedRect(box, 4, 4)
+            p.setClipPath(shape, Qt.IntersectClip)
+            p.fillRect(box, QColor("#2c2c2e"))
+            if cover in self.photos:
+                p.drawImage(box, self.photos[cover])
+            p.restore()
+            if cover not in self.photos:
+                write(box, "♪", 17, 150, flags=Qt.AlignCenter)
+            room = wide - 60 - (44 if length else 0)
+            write(QRectF(53, y + 6, room, 18), name, 13, 255, QFont.DemiBold)
+            write(QRectF(53, y + 24, room, 18), about, 12, 160)
+            if over:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#f5f5f7"))
+                x, middle = wide - 24, y + self.ROW / 2
+                p.drawPolygon([QPointF(x, middle - 7), QPointF(x + 12, middle), QPointF(x, middle + 7)])
+            elif length:
+                write(QRectF(wide - 52, y + 6, 42, 36), length, 12, 130, flags=Qt.AlignRight | Qt.AlignVCenter)

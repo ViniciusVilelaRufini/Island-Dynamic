@@ -15,6 +15,7 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 - **Música e vídeo:** capa, título e controles do que estiver tocando (Spotify, navegador ou outro player).
 - **WhatsApp:** mostra as mensagens que chegam, com a foto da pessoa, junta tudo em conversas e sugere respostas.
 - **Gmail:** avisa quando chega e-mail na aba Principal e deixa responder dali.
+- **Spotify:** suas playlists e as próximas músicas. Clique para tocar. Precisa do Premium.
 - **Discord:** quem está na chamada, mudo, ensurdecer e sair.
 - **Claude Code e Antigravity:** cada sessão aberta, o que ela está fazendo agora, os últimos passos e os agentes trabalhando. Clique em uma sessão para ver os detalhes.
 - **Resumo do dia:** de manhã, um aviso com os compromissos, as mensagens e os e-mails que pedem atenção.
@@ -34,6 +35,7 @@ As imagens são da própria ilha, com músicas, nomes e mensagens inventados.
 
 ![Ilha pequena com a capa da música](docs/imagens/musica_pequena.png)
 ![Ilha aberta com a música e os controles](docs/imagens/musica.png)
+![Playlists e próximas músicas do Spotify](docs/imagens/spotify.png)
 
 **Mensagem do WhatsApp**
 
@@ -96,6 +98,7 @@ A janela abre na primeira vez. Depois, use o botão direito na ilha → **Conect
 | **WhatsApp** | Clique em **Instalar** se faltar o aplicativo e leia o QR code com o celular. Se aparecer **Permitir**, ligue o acesso às notificações. Os avisos do WhatsApp precisam estar ligados no Windows. |
 | **Discord** | Clique em **Conectar** e siga os 3 passos da tela. Só é usado um número público, o *Application ID*. |
 | **Agenda** | Cole o endereço iCal da sua agenda do Google ou Outlook. |
+| **Spotify** | Clique em **Conectar** e siga os passos da tela. O Spotify pede uma conta Premium e que cada pessoa crie a própria conexão. Só é usado um código público, o *Client ID*. A permissão vale 180 dias; depois, é só conectar de novo. |
 | **Gmail** | Digite seu e-mail e cole uma [senha de app](https://support.google.com/mail/answer/185833) do Google, de 16 letras. É preciso ter a verificação em duas etapas ligada. Contas de trabalho ou escola podem não permitir. Para desconectar, clique em **Trocar** e deixe o e-mail vazio. |
 
 O Antigravity e as sessões do Claude Code aparecem sozinhos, se estiverem no PC.
@@ -128,7 +131,8 @@ A primeira linha é o nome que aparece no menu. O plugin pode usar:
 
 - **Senhas:** a sua senha normal nunca passa pela ilha. O login acontece no próprio serviço.
 - **Gmail:** usa uma senha de app, que dá acesso à sua caixa de e-mails. Ela é enviada só ao Google, e você pode apagá-la na sua conta quando quiser. O e-mail só vai para o Claude sugerir respostas quando você abre o aviso. Os de remetentes automáticos, como bancos e códigos, não vão.
-- **Conexões do Discord, da agenda e do Gmail:** ficam criptografadas para o seu usuário do Windows.
+- **Spotify:** a ilha pede para ver suas playlists, ver o que está tocando e controlar a música. Ela não altera as playlists.
+- **Conexões do Discord, do Spotify, da agenda e do Gmail:** ficam criptografadas para o seu usuário do Windows.
 - **Voz:** vira texto no seu PC. O áudio não é gravado nem enviado.
 - **O que vai para o Claude:** o texto do pedido e, quando a IA precisa usar o computador, imagens da sua tela. Vão pela sua conta do Claude.
 - **WhatsApp:** a ilha lê a notificação do Windows e mostra na tela. Se você clicar nela, o nome da conversa e as últimas mensagens recebidas vão para o Claude sugerir respostas. A ilha não guarda essas mensagens nem as fotos em arquivo. A foto é baixada do servidor do WhatsApp, pelo endereço que vem na notificação.

@@ -1106,3 +1106,47 @@ def test_every_page_can_be_drawn(rig, monkeypatch):
             button.grab()
         rig.grab()
     assert not wrong
+
+
+class FakeSpotify(QObject):
+    playlists, coming, cover = Signal(list), Signal(list, str), Signal(str, QImage)
+    connected, trouble = Signal(bool, str), Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.did = []
+
+    def known(self): return True
+    def refresh(self, lists=True): self.did.append(("refresh", lists))
+    def play(self, uri): self.did.append(("play", uri))
+    def play_next(self, n, uri): self.did.append(("next", n, uri))
+    def start(self): pass
+    def stop(self): pass
+    def wait(self, _): pass
+
+
+def test_spotify_page(rig):
+    from faceid.spotify import Item
+    fake = rig._spotify = FakeSpotify()
+    rig.open_spotify()
+    assert rig.state == desktop.TUNES and fake.did == [("refresh", True)]
+    rig._show_page()
+    rig._playlists_came([Item("p:1", "Foco", "12 músicas", "https://i.scdn.co/a"), Item("p:2", "Treino")])
+    rig._next_came([Item("t:1", "Um", "Alguém", "", 61), Item("t:1", "Um", "Alguém", "", 61)], "p:2")
+    rig._cover_came("https://i.scdn.co/a", QImage(96, 96, QImage.Format_RGB32))
+    assert rig.lists.now == "p:2" and rig.coming.rows[0][4] == "1:01"
+    rig.grab()
+    QTest.mouseClick(rig.lists, Qt.LeftButton, pos=QPoint(30, 20))
+    QTest.mouseClick(rig.coming, Qt.LeftButton, pos=QPoint(30, 60))
+    assert fake.did[1:] == [("play", "p:1"), ("next", 1, "t:1")]
+    rig._spotify_trouble("Sem internet")
+    assert rig.state == NOTICE and rig._notice.text == "Sem internet"
+
+
+def test_spotify_asks_to_connect_first(rig, monkeypatch):
+    fake, asked = FakeSpotify(), []
+    fake.known = lambda: False
+    rig._spotify = fake
+    monkeypatch.setattr(rig, "ask_spotify", lambda: asked.append(1))
+    rig.open_spotify()
+    assert asked and rig.state != desktop.TUNES and not fake.did
