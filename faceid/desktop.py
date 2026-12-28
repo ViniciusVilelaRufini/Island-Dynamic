@@ -25,7 +25,7 @@ from typing import Callable
 from PySide6.QtCore import (QLockFile, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer,
                             QEasingCurve, QPoint, QVariantAnimation)
 from PySide6.QtGui import QColor, QIcon, QFont, QFontMetrics, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
-from PySide6.QtWidgets import (QApplication, QGraphicsOpacityEffect, QColorDialog, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox,
+from PySide6.QtWidgets import (QApplication, QGraphicsOpacityEffect, QColorDialog, QFileDialog, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox,
                                QPushButton, QSlider, QWidget)
 
 from face_hello import config
@@ -33,7 +33,7 @@ from face_hello import config
 from . import system_controls as controls
 from .demo import Worker
 from .island import FAILED, IDLE, SCANNING, SUCCESS, Island
-from . import agenda, gmail, icons, plugins, resumo, speech, temas, texto, voice
+from . import agenda, botoes, gmail, icons, plugins, resumo, speech, temas, texto, voice
 from .antigravity import APP as ANTIGRAVITY, Antigravity, Dictation
 from .atalho import Shortcut
 from .contas import WHATSAPP, Accounts, spotify_logo
@@ -58,11 +58,12 @@ REPLY = "reply"  # a message, and what to answer
 CHAT = "chat"  # the written conversation with the island
 CHATS = "chats"  # what people wrote on WhatsApp
 TUNES = "tunes"  # Spotify's playlists and next songs
-PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES)
+EDIT = "edit"  # choosing the round buttons
+PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES, EDIT)
 DISCORD, DEVELOPERS = "com.squirrel.Discord.Discord", "https://discord.com/developers/applications"
 LISTENING, WORKING, BUSY, ANSWER = "listening", "working", "busy", "answer"
 VOICE = (LISTENING, WORKING, BUSY, ANSWER)
-STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES, WAITING, ANSWER)  # nothing moves once the capsule settles
+STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES, EDIT, WAITING, ANSWER)  # nothing moves once the capsule settles
 TOP = 4
 POSITION = config.DATA_DIR / "posicao.json"
 NO_SHORTCUT = config.DATA_DIR / "sem_atalho"  # exists when Ctrl + Windows was turned off
@@ -78,7 +79,7 @@ _SCAN = (208.0, 204.0, 46.0)
 _ANSWER_MARGIN = 84
 _LINE, _LINES = 42.0, 3  # each session in the panel, and how many are seen at once
 _SIZES = {IDLE: (116.0, 30.0, 15.0), MENU: _PANEL, MUSIC: (196.0, 34.0, 17.0), TRACK: (344.0, 84.0, 30.0),
-          NOTICE: (344.0, 84.0, 30.0), TIMER: (590.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), CHATS: (700.0, 276.0, 40.0), TUNES: (700.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
+          NOTICE: (344.0, 84.0, 30.0), TIMER: (590.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), CHATS: (700.0, 276.0, 40.0), TUNES: (700.0, 276.0, 40.0), EDIT: (752.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
           WORKING: (460.0, 104.0, 36.0), BUSY: (268.0, 38.0, 19.0)}
 _HOVER = {IDLE: (132.0, 34.0, 17.0), MUSIC: (212.0, 38.0, 19.0)}
 # The cover travels between these places: from left, top, width, height, corner, opacity.
@@ -90,7 +91,7 @@ _VIDEO = {MUSIC: (7.0, 6.0, 36.0, 22.0, 6.0, 100.0), TRACK: (14.0, 14.0, 96.0, 5
 _BARS = {MUSIC: (21.0, 17.0, 100.0, 100.0), TRACK: (36.0, 42.0, 170.0, 100.0), MENU: (38.0, 38.0, 150.0, 100.0)}
 # Segoe Fluent Icons (Windows 11), then the older set with the same codes.
 _ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a", "send": "\ue724", "back": "\ue72b", "close": "\ue711", "mail": "\ue715",
-          "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "volume": "\ue767", "muted": "\ue74f"}
+          "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "focus": "\ue708", "day": "\ue706", "accounts": "\ue77b", "color": "\ue790", "site": "\ue774", "new": "\ue710", "volume": "\ue767", "muted": "\ue74f"}
 _STYLE = """
 QSlider::groove:horizontal{height:6px;border-radius:3px;background:rgba(255,255,255,46)}
 QSlider::sub-page:horizontal{border-radius:3px;background:#f5f5f7}
@@ -316,9 +317,22 @@ class DesktopIsland(Island):
         self.discord_btn = touch("", "Chamada do Discord", self.show_call, "round", "Discord", draw=self._draw_discord)
         self.agent_btn = touch("", "O que as IAs estão fazendo", self.show_agent, "round", "Antigravity", draw=self._draw_agent)
         self.spotify_btn = touch("", "Playlists e próximas músicas", self.open_spotify, "round", "Spotify", draw=self._draw_spotify)
-        self._actions = (self.timer_btn, self.agenda_btn, self.discord_btn, self.spotify_btn, self.talk_btn, self.agent_btn, self.lock_btn)
+        self.chat_btn = touch(_ICONS["chat"], "Conversar por escrito", lambda: self.open_chat(), "round", "Chat")
+        self.people_btn = touch("", "Conversas do WhatsApp", lambda: self.open_chats(), "round", "WhatsApp", draw=self._draw_whatsapp)
+        self.focus_btn = touch(_ICONS["focus"], "Começar ou encerrar 25 minutos sem avisos",
+                               lambda: self.start_focus(0 if self._focus else 1500), "round", "Foco")
+        self.day_btn = touch(_ICONS["day"], "Resumo do dia", lambda: self.day_summary(), "round", "Resumo")
+        self.accounts_btn = touch(_ICONS["accounts"], "Conectar contas", lambda: self.show_accounts(), "round", "Contas")
+        self.color_btn = touch(_ICONS["color"], "Cor da ilha", lambda: self._pick_theme(), "round", "Cor")
+        self._buttons = {"timer": self.timer_btn, "agenda": self.agenda_btn, "discord": self.discord_btn, "spotify": self.spotify_btn,
+                         botoes.TALK: self.talk_btn, "agent": self.agent_btn, "lock": self.lock_btn, "chat": self.chat_btn,
+                         "people": self.people_btn, "focus": self.focus_btn, "day": self.day_btn, "accounts": self.accounts_btn,
+                         "color": self.color_btn}
+        self._order, self._links = botoes.load(self._buttons)
+        for key in self._links:
+            self._make_link(key)
         self._player_row = (self.previous_btn, self.play_btn, self.next_btn)
-        for w in (*self._player_row, self.mute_btn, self.slider, *self._actions):
+        for w in (*self._player_row, self.mute_btn, self.slider, *self._buttons.values()):
             w.setParent(self.menu)
         self._arrange()
         self.timer_page = QWidget(self)
@@ -434,9 +448,22 @@ class DesktopIsland(Island):
         for button, x in ((self.tunes_open, 104), (self.tunes_close, 62)):
             button.setParent(self.tunes_page)
             button.setGeometry(int(wide) - x, 14, 38, 36)
+        wide, tall, _ = _SIZES[EDIT]
+        self.edit_page = QWidget(self)
+        self.edit_page.setGeometry(int((self.width() - wide) / 2), TOP, int(wide), int(tall))
+        self.editor = botoes.Editor(self.edit_page, self._draw_button)
+        self.editor.setGeometry(self.edit_page.rect())
+        self.editor.changed.connect(self._buttons_changed)
+        self.editor.new_wanted.connect(self._new_link)
+        self.editor.link_removed.connect(self._remove_link)
+        self.edit_reset = touch("Voltar ao padrão", "Os botões que vieram com a ilha", lambda: self._buttons_changed(list(botoes.DEFAULT), True), "pill", size=12)
+        self.edit_done = touch("Pronto", "Terminar", lambda: self.open_menu(), "pill", size=13)
+        for button, x, w in ((self.edit_reset, 242, 124), (self.edit_done, 108, 84)):
+            button.setParent(self.edit_page)
+            button.setGeometry(int(wide) - x, 14, w, 34)
         self._ask_next = QTimer(self, singleShot=True, interval=1500, timeout=lambda: self._spotify.refresh(False))
         self._pages, self._fades = {MENU: self.menu, TIMER: self.timer_page, CALL: self.call_page, AGENT: self.agent_page,
-                                    REPLY: self.reply_page, CHAT: self.chat, CHATS: self.chats_page, TUNES: self.tunes_page}, {}
+                                    REPLY: self.reply_page, CHAT: self.chat, CHATS: self.chats_page, TUNES: self.tunes_page, EDIT: self.edit_page}, {}
         for page in self._pages.values():
             effect = QGraphicsOpacityEffect(page, opacity=0.0)
             page.setGraphicsEffect(effect)
@@ -459,9 +486,13 @@ class DesktopIsland(Island):
         sound = left + 150 if song else left
         self.mute_btn.setGeometry(sound, player + 7, 34, 34)
         self.slider.setGeometry(sound + 38, player + 7, right - sound - 38, 34)
-        gap = (right - left - 6 * 56 - 80) // 6
-        x = left
-        for button in self._actions:
+        row = [self._buttons[key] for key in self._order]
+        wide = 56 * (len(row) - 1) + 80
+        gap = min(26, (right - left - wide) // max(1, len(row) - 1))
+        x = left + (right - left - wide - gap * (len(row) - 1)) // 2
+        for button in self._buttons.values():
+            button.setVisible(button in row)
+        for button in row:
             main = button is self.talk_btn
             button.setGeometry(x, actions + (0 if main else 8), 80 if main else 56, 88 if main else 72)
             x += button.width() + gap
@@ -2009,6 +2040,91 @@ class DesktopIsland(Island):
         if color.isValid():
             self._set_theme(color)
 
+    # ---- the round buttons ----
+    def edit_buttons(self) -> None:
+        self._fill_editor()
+        self.go(EDIT)
+        if not self.underMouse():
+            self._close_menu.start(60000)
+
+    def _fill_editor(self) -> None:
+        names = {key: self._links[key][0] if key in self._links else button.label for key, button in self._buttons.items()}
+        self.editor.fill(self._order, names, self._links)
+
+    def _buttons_changed(self, order: list, again: bool = False) -> None:
+        self._order = list(order)
+        botoes.save(self._order, self._links)
+        self._arrange()
+        if again:
+            self._fill_editor()
+
+    def _draw_button(self, p: QPainter, key: str) -> None:
+        button = self._buttons.get(key)
+        if button and button.draw:
+            button.draw(p)
+        else:
+            self._symbol(p, QRectF(-20, -20, 40, 40), button.text() if button else _ICONS["new"],
+                         QColor(Qt.black) if key == botoes.TALK else QColor("#f5f5f7"), 19)
+
+    def _make_link(self, key: str) -> None:
+        name, what = self._links[key]
+        logo = None if what.startswith("http") else icons.of_file(what)
+        label = QFontMetrics(self._font(11)).elidedText(name, Qt.ElideRight, 54)
+        button = TouchButton(_ICONS["site" if what.startswith("http") else "open"], f"Abrir {name}", lambda: self._open_link(key), "round", label,
+                             draw=(lambda p: self._paint_icon(p, logo, QRectF(-13, -13, 26, 26), 6)) if logo else None)
+        button.setParent(self.menu)
+        self._buttons[key] = button
+
+    def _open_link(self, key: str) -> None:
+        name, what = self._links[key]
+        self.go(IDLE)
+        try:
+            botoes.open_target(what)
+        except OSError:
+            self.notify(Notice(name, "Não consegui abrir. O programa mudou de lugar?", symbol="open"))
+
+    def _new_link(self, where: QPointF) -> None:
+        menu = QMenu(self)
+        menu.addAction("Um programa…", self._add_program)
+        menu.addAction("Um site…", self._add_site)
+        menu.exec(where.toPoint())
+
+    def _add_program(self) -> None:
+        start = os.path.expandvars(r"%ProgramData%\Microsoft\Windows\Start Menu\Programs")
+        path, _ = QFileDialog.getOpenFileName(None, "Escolha o programa", start, "Programas (*.exe *.lnk)", options=QFileDialog.DontResolveSymlinks)
+        if path:
+            self._add_link(Path(path).stem, str(Path(path)))
+
+    def _add_site(self) -> None:
+        text, ok = QInputDialog.getText(None, "Novo atalho", "Endereço do site, por exemplo youtube.com", QLineEdit.Normal, "", Qt.WindowStaysOnTopHint)
+        if not ok or not text.strip():
+            return
+        address = botoes.site(text)
+        if not address:
+            self.editor.hint = "Não reconheci esse endereço"
+            self.editor.update()
+            return
+        host = address.split("://", 1)[1].split("/")[0].removeprefix("www.")
+        name, ok = QInputDialog.getText(None, "Novo atalho", "Nome do botão", QLineEdit.Normal, host.split(".")[0].capitalize(), Qt.WindowStaysOnTopHint)
+        if ok and name.strip():
+            self._add_link(name.strip(), address)
+
+    def _add_link(self, name: str, what: str) -> None:
+        if len(self._links) >= botoes.MOST_LINKS or not botoes.target(what):
+            return
+        key = next(k for n in range(1, 99) if (k := f"link{n}") not in self._links)
+        self._links[key] = (name[:40], what)
+        self._make_link(key)
+        self._buttons_changed(self._order + [key] if len(self._order) < botoes.MOST else self._order, True)
+
+    def _remove_link(self, key: str) -> None:
+        self._links.pop(key, None)
+        button = self._buttons.pop(key, None)
+        self._buttons_changed([k for k in self._order if k != key], True)
+        if button:
+            button.hide()
+            button.deleteLater()
+
     # ---- plugins ----
     def run_plugin(self, plugin: plugins.Plugin) -> None:
         if not plugin.allowed:
@@ -2173,7 +2289,7 @@ class DesktopIsland(Island):
             self._paint_agent(p, w)
         elif state == REPLY:
             self._paint_reply(p, w)
-        elif state == CHAT:
+        elif state in (CHAT, EDIT):
             pass  # its own widgets show everything
         elif state == CHATS:
             self._paint_chats(p, w)
@@ -2274,7 +2390,7 @@ class DesktopIsland(Island):
             self._place_dot()
             self._animate(_SIZES[self.state])
         elif self.state in PAGES:
-            self._close_menu.start({REPLY: 8000, CHAT: 30000, CHATS: 30000, TUNES: 6000}.get(self.state, 900))
+            self._close_menu.start({REPLY: 8000, CHAT: 30000, CHATS: 30000, TUNES: 6000, EDIT: 60000}.get(self.state, 900))
         elif self.state == NOTICE:
             self._collapse.start(1500)
 
@@ -2365,6 +2481,7 @@ class DesktopIsland(Island):
             mine.addAction("Abrir a pasta de plugins", lambda: os.startfile(plugins.folder()))
         mine.aboutToShow.connect(fill)
         menu.addSeparator()
+        menu.addAction("Editar botões", self.edit_buttons)
         colors = menu.addMenu("Cor da ilha")
         for name, color in temas.THEMES.items():
             item = colors.addAction(name, lambda color=color: self._set_theme(QColor(color)))

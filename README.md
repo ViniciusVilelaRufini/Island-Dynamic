@@ -21,6 +21,7 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 - **Resumo do dia:** de manhã, um aviso com os compromissos, as mensagens e os e-mails que pedem atenção.
 - **Modo foco:** um timer em que os avisos da ilha ficam guardados para depois. Os do próprio Windows continuam.
 - **Texto selecionado:** traduz, resume ou explica o texto marcado em outro programa.
+- **Seus botões:** escolha quais aparecem e em que ordem, e crie atalhos para programas e sites.
 - **Cores e plugins:** mude a cor da ilha e crie as suas próprias funções.
 - **Também:** timer, downloads, próximo compromisso, volume e bloqueio da tela.
 - **Teste de rosto:** reconhecimento pela webcam, no estilo Face ID.
@@ -71,6 +72,12 @@ Para sugerir, a ilha manda ao Claude, pela sua conta, o nome da conversa e as ú
 
 ![Resumo do dia no chat](docs/imagens/resumo.png)
 ![Ilha na cor vinho](docs/imagens/cores.png)
+
+**Editar os botões**
+
+Clique com o botão direito na ilha → **Editar botões**. Arraste para mudar a ordem e clique para tirar ou colocar. Cabem 6, além do **Falar**. Em **Novo**, crie um atalho para um programa ou site.
+
+![Tela de editar botões](docs/imagens/editar.png)
 
 **Sessões do Claude Code e Antigravity**
 

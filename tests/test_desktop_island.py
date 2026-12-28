@@ -101,6 +101,7 @@ class FakeVoice(QObject):
 def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "POSITION", tmp_path / "posicao.json")
     monkeypatch.setattr(desktop.temas, "STORE", tmp_path / "tema.txt")
+    monkeypatch.setattr(desktop.botoes, "STORE", tmp_path / "botoes.json")
     for name in ("TOLD", "OFF"):
         monkeypatch.setattr(desktop.resumo, name, tmp_path / name)
     monkeypatch.setattr(desktop.plugins, "FOLDER", tmp_path / "plugins")
@@ -534,7 +535,7 @@ def test_every_screen_lies_down_and_fits_the_window(rig):
     for w, h, _ in [*desktop._SIZES.values(), *desktop._HOVER.values()]:
         assert w <= rig.width() - 20 and h + desktop.TOP <= rig.height() - 8
     rig.play_changed(song(), None)
-    assert all(rig.menu.rect().contains(b.geometry()) for b in rig.menu.findChildren(desktop.TouchButton))
+    assert all(rig.menu.rect().contains(b.geometry()) for b in rig.menu.findChildren(desktop.TouchButton) if b.isVisibleTo(rig.menu))
 
 
 class FakeDiscord:
@@ -1150,3 +1151,66 @@ def test_spotify_asks_to_connect_first(rig, monkeypatch):
     monkeypatch.setattr(rig, "ask_spotify", lambda: asked.append(1))
     rig.open_spotify()
     assert asked and rig.state != desktop.TUNES and not fake.did
+
+
+def drag_button(widget, start, end):
+    QTest.mousePress(widget, Qt.LeftButton, pos=start.toPoint())
+    for n in range(1, 6):
+        at = start + (end - start) * (n / 5)
+        widget.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, at, at, Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+    QTest.mouseRelease(widget, Qt.LeftButton, pos=end.toPoint())
+
+
+def test_editing_the_buttons(rig):
+    from faceid import botoes
+    rig.edit_buttons()
+    rig._show_page()
+    e = rig.editor
+    press = lambda key: QTest.mouseClick(e, Qt.LeftButton, pos=e.places()[key].toPoint())
+    press("chat")
+    assert "Cabem" in e.hint and "chat" not in rig._order  # full
+    press("discord")
+    press("chat")
+    press(botoes.TALK)
+    assert rig._order == ["timer", "agenda", "spotify", "talk", "agent", "lock", "chat"]
+    drag_button(e, e.places()["chat"], e.places()["timer"])
+    assert rig._order[0] == "chat"
+    drag_button(e, e.places()["lock"], QPointF(300, 230))
+    drag_button(e, e.places()["talk"], QPointF(300, 230))  # it can move, not leave
+    assert "lock" not in rig._order and "talk" in rig._order
+    order, _ = botoes.load(rig._buttons)
+    assert order == rig._order
+    rig.edit_done.click()
+    assert rig.state == MENU and not rig.lock_btn.isVisibleTo(rig.menu) and rig.chat_btn.isVisibleTo(rig.menu)
+    row = [rig._buttons[k].geometry() for k in rig._order]
+    assert all(a.right() < b.left() + 1 for a, b in zip(row, row[1:])) and row[-1].right() <= 728
+    rig.edit_buttons()
+    rig._show_page()
+    rig.edit_reset.click()
+    assert rig._order == list(botoes.DEFAULT)
+
+
+def test_own_shortcuts(rig, monkeypatch):
+    from faceid import botoes
+    opened = []
+    monkeypatch.setattr(botoes, "open_target", opened.append)
+    rig._buttons_changed([k for k in rig._order if k != "discord"])
+    rig._add_link("Um site de nome comprido", "https://exemplo.com")
+    assert rig._order[-1] == "link1" and botoes.load(rig._buttons)[1] == {"link1": ("Um site de nome comprido", "https://exemplo.com")}
+    rig.edit_buttons()
+    rig._show_page()
+    rig.grab()
+    rig._buttons["link1"].click()
+    assert opened == ["https://exemplo.com"]
+    rig._remove_link("link1")
+    assert "link1" not in rig._buttons and "link1" not in rig._order and not botoes.load(rig._buttons)[1]
+
+
+def test_what_a_shortcut_may_open_and_a_broken_file(rig):
+    from faceid import botoes
+    assert botoes.site("youtube.com") == "https://youtube.com" and botoes.site("isto nao") is None and botoes.site("file:///c:/a.b") is None
+    assert botoes.target(r"C:\x\a.exe") and not botoes.target(r"C:\x\a.bat") and not botoes.target("a.exe") and not botoes.target("ms-settings:x")
+    for text in ("quebrado", "[]", '{"order": 3, "links": {}}', '{"order": ["timer"], "links": {"a": ["x", "calc:"]}}'):
+        botoes.STORE.write_text(text)
+        order, links = botoes.load(rig._buttons)
+        assert "talk" in order and not links
