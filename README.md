@@ -8,6 +8,31 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 
 > Projeto pessoal, em português, em fase inicial. Uso **não comercial** (veja [Licenças](#licenças)).
 
+## Instalar
+
+### [⬇️ Baixar o instalador](https://github.com/ViniciusVilelaRufini/Island-Dynamic/releases/latest/download/Instalar-Ilha.exe)
+
+1. **Baixe** o arquivo no link acima.
+2. **Dê dois cliques** em `Instalar-Ilha.exe`, na pasta Downloads.
+3. **Clique em Instalar** e espere. No fim, a ilha aparece no topo da tela.
+
+![Janela do instalador, com um botão Instalar](docs/imagens/instalador.png)
+
+**Você precisa de:** Windows 10 ou 11 de 64 bits, 4 GB livres e internet. O instalador baixa cerca de 1,5 GB. Não precisa da senha de administrador, e ele não mexe no login do Windows.
+
+**Apareceu “O Windows protegeu o computador”?** É esperado: o Windows avisa sobre programas novos que não têm assinatura paga, e este não tem. Se você baixou por esta página, clique em **Mais informações** e depois em **Executar assim mesmo**. Se baixou de outro lugar, não abra.
+
+### Deu problema?
+
+| O que aconteceu | O que fazer |
+|---|---|
+| O navegador não quer baixar | Nos downloads do navegador, abra o menu do arquivo e escolha **Manter**. |
+| A instalação parou ou a internet caiu | Clique em **Tentar de novo** ou abra o instalador outra vez. Ele continua de onde parou. |
+| O Windows não deixa abrir de jeito nenhum | Alguns PCs, como os de escola ou trabalho, bloqueiam programas sem assinatura. Neles, a ilha não vai funcionar. |
+| Fechei a ilha e ela sumiu | Abra pelo ícone **Ilha**, na área de trabalho ou no menu Iniciar. |
+| Quero atualizar ou remover | Baixe e abra o instalador de novo. Ele mostra os botões **Atualizar** e **Remover a ilha**. |
+| Outra coisa | Conte em [Issues](https://github.com/ViniciusVilelaRufini/Island-Dynamic/issues). O botão **Ver detalhes** abre o relatório da instalação; tire o seu nome dele antes de colar. |
+
 ## O que ela faz
 
 - **Falar com a IA:** clique no microfone ou aperte **Ctrl + Windows** e peça em voz alta. Ela responde falando e pode abrir programas, pesquisar e usar o computador.
@@ -83,16 +108,6 @@ Clique com o botão direito na ilha → **Editar botões**. Arraste para mudar a
 
 ![Sessões do Claude na ilha](docs/imagens/sessoes.png)
 
-## Instalar
-
-Precisa de Windows 10 ou 11 de 64 bits, cerca de 4 GB livres e internet para baixar aproximadamente 1,5 GB.
-
-1. Clique em **Code → Download ZIP** nesta página e extraia o arquivo.
-2. Abra a pasta e dê dois cliques em **`instalar.bat`**.
-3. No fim, a ilha aparece no topo da tela e a janela **Conectar contas** se abre.
-
-O instalador não pede administrador e não mexe no login do Windows. Se a internet cair, rode de novo: ele continua de onde parou. Se fechar a ilha, abra de novo pelo ícone **Ilha**, na área de trabalho ou no menu Iniciar. Para remover, use **`desinstalar.bat`**.
-
 ## Conectar as contas
 
 ![Janela de contas](docs/imagens/contas.png)
@@ -159,6 +174,8 @@ O código também tem o desbloqueio do Windows pelo rosto, mas o instalador acim
 - Comece pela [documentação do projeto original](docs/facehello/README.md).
 
 ## Para quem quer mexer no código
+
+Sem o instalador com janela: baixe o código, extraia e rode `instalar.bat` (ou `desinstalar.bat`). O `Instalar-Ilha.exe` só abre esses mesmos scripts; para montar o seu, rode `instalador/criar.ps1`.
 
 ```powershell
 uv venv --python 3.11

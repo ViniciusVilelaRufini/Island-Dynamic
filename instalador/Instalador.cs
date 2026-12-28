@@ -28,6 +28,8 @@ static class Program
         {
             var job = new Job();
             job.Run(false, args.Where(a => Job.Known.Contains(a)).ToArray());
+            string left;
+            File.AppendAllText(Job.LogFile, string.Format("[{0} | {1} | {2:P0}]", job.Step, job.Problem, job.Progress(out left)), Encoding.UTF8);
             return job.Ok ? 0 : 1;
         }
         Application.EnableVisualStyles();
@@ -53,6 +55,11 @@ class Job
     static readonly object[][] Big = {
         new object[] { @"DeskDive\voz\small\model.bin.parcial", 483546902L, 0.27 },
         new object[] { @"DeskDive\voz\dora\kokoro-v1.0.onnx.parcial", 325532387L, 0.18 } };
+
+    // Windows PowerShell writes to a pipe in the old console alphabet, which depends on the country.
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern uint GetOEMCP();
+    static readonly Encoding Spoken = Encoding.GetEncoding((int)GetOEMCP());
 
     readonly StringBuilder _said = new StringBuilder();
     Process _process;
@@ -108,11 +115,11 @@ class Job
             string script = Path.Combine(folder, "p", remove ? "desinstalar.ps1" : "instalar.ps1");
             string words = remove ? "-Sim" : string.Join(" ", switches);
             var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                "-NoProfile -ExecutionPolicy Bypass -Command \"[Console]::OutputEncoding = [Text.Encoding]::UTF8; & '"
+                "-NoProfile -ExecutionPolicy Bypass -Command \"& '"
                 + script.Replace("'", "''") + "' " + words + "; exit $LASTEXITCODE\"")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, WorkingDirectory = folder
+                StandardOutputEncoding = Spoken, StandardErrorEncoding = Spoken, WorkingDirectory = folder
             };
             using (var process = new Process { StartInfo = start })
             {

@@ -28,7 +28,7 @@ function Invoke-Uv {
     # uv writes its progress to stderr, which Windows PowerShell would take for an error.
     $ErrorActionPreference = 'Continue'
     & $script:uv @args
-    if ($LASTEXITCODE -ne 0) { throw 'A etapa acima falhou. Confira a internet e rode de novo.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Um download falhou. Confira a internet e tente de novo.' }
 }
 
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'A ilha precisa do Windows de 64 bits.' }
