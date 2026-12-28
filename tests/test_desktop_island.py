@@ -37,6 +37,21 @@ class FakeWorker(QObject):
     def isRunning(self): return False
 
 
+class FakeIdeas(QObject):
+    found = Signal(list)
+    made = []
+
+    def __init__(self, who, messages):
+        super().__init__()
+        self.who, self.messages, self.cancelled = who, messages, False
+        FakeIdeas.made.append(self)
+
+    def start(self): pass
+    def cancel(self): self.cancelled = True
+    def isRunning(self): return False
+    def wait(self, _): pass
+
+
 class FakeVoice(QObject):
     level, heard, working, finished_job = Signal(float), Signal(str), Signal(str), Signal(bool, str)
     ready, finished, timer, saying = Signal(), Signal(), Signal(int), Signal(str)
@@ -65,7 +80,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop.controls, "Volume", lambda: volume)
     monkeypatch.setattr(desktop.controls, "full_screen_app_running", lambda: False)
     workers = []
-    island = desktop.DesktopIsland(lambda: workers.append(FakeWorker()) or workers[-1], FakeVoice)
+    island = desktop.DesktopIsland(lambda: workers.append(FakeWorker()) or workers[-1], FakeVoice, make_ideas=FakeIdeas)
     island.show()
     island.calls, island.vol, island.workers = calls, volume, workers
     yield island
@@ -331,6 +346,8 @@ def test_notices_wait_their_turn_and_open_their_program(rig, monkeypatch):
     rig._collapse.timeout.emit()
     assert rig._notice.title == "Balu"
     click(rig)
+    assert rig.state == desktop.REPLY and not opened
+    rig.whats_btn.click()
     assert opened == ["shell:AppsFolder\\WA!App"] and rig.state == IDLE
 
 
@@ -776,3 +793,57 @@ def test_opening_it_again_shows_the_island(rig, monkeypatch, tmp_path):
     desktop.SHOW.touch()
     rig._look_for_call()
     assert rig.state == MENU and not desktop.SHOW.exists()
+
+
+def test_answering_a_message(rig, monkeypatch):
+    FakeIdeas.made.clear()
+    rig.message_came("WA!App", "Ana", "oi")
+    assert not FakeIdeas.made  # nobody else sees the message until it is opened
+    rig.message_came("WA!App", "Ana", "que horas? " * 60)
+    rig._collapse.timeout.emit()
+    click(rig)
+    ideas = FakeIdeas.made[-1]
+    assert rig.state == desktop.REPLY and len(ideas.messages) == 2
+    rig.grab()
+    ideas.found.emit(["Que horas é melhor?", "Já te aviso " * 9])
+    rig._show_page()
+    assert [b.isHidden() for b in rig._idea_btns] == [False, False, True]
+    voice = rig._voice
+    rig._idea_btns[0].click()
+    assert rig._voice is voice and not rig.send_btn.isHidden()  # choosing does not send
+    rig.grab()
+    rig.back_btn.click()
+    assert rig.send_btn.isHidden()
+    monkeypatch.setattr(desktop.QInputDialog, "getMultiLineText", lambda *a: ("Às oito", True))
+    rig.type_btn.click()
+    assert rig.state == desktop.REPLY and rig._letter.draft == "Às oito"
+    rig._show_page()
+    rig.send_btn.click()
+    assert rig.state == WORKING and '"Ana"' in rig._voice.text and '"Às oito"' in rig._voice.text
+
+
+def test_dictated_reply_waits_for_the_person(rig, monkeypatch):
+    monkeypatch.setattr(desktop, "Dictation", FakeVoice)
+    rig.open_letter(desktop.Letter("WA!App", "Ana", "oi"))
+    rig.say_btn.click()
+    said = rig._voice
+    assert rig.state == LISTENING and said.text is None
+    end(rig, True, "tudo bem")
+    assert rig.state == desktop.REPLY and rig._letter.draft == "tudo bem" and rig._voice is said
+
+
+def test_late_suggestions_for_another_message_are_not_shown(rig):
+    FakeIdeas.made.clear()
+    rig.open_letter(desktop.Letter("WA!App", "Ana", "oi"))
+    rig.open_letter(desktop.Letter("WA!App", "Pedro", "oi"))
+    FakeIdeas.made[0].found.emit(["para a Ana"])
+    assert FakeIdeas.made[0].cancelled and rig._letter.who == "Pedro" and rig._letter.ideas is None
+
+
+def test_suggestions_have_no_tools_and_bad_answers_are_ignored(monkeypatch):
+    from faceid import respostas
+    monkeypatch.setattr(respostas, "claude_exe", lambda: "claude.exe")
+    args = respostas.command()
+    assert args[args.index("--tools") + 1] == "" and "--strict-mcp-config" in args and "--mcp-config" not in args
+    assert respostas.parse('```json\n["a", " b\\n c ", 3, "a", "d", "e"]\n```') == ["a", "b c", "d"]
+    assert respostas.parse("não sei") == respostas.parse("[quebrado") == respostas.parse("[1, }]") == []

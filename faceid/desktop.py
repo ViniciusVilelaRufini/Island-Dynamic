@@ -32,12 +32,13 @@ from . import system_controls as controls
 from .demo import Worker
 from .island import FAILED, IDLE, SCANNING, SUCCESS, Island
 from . import agenda, icons, speech, voice
-from .antigravity import APP as ANTIGRAVITY, Antigravity
+from .antigravity import APP as ANTIGRAVITY, Antigravity, Dictation
 from .atalho import Shortcut
 from .contas import Accounts
 from .claude_code import APP as CLAUDE, ClaudeCode, Session
 from .discord import Call, Discord, valid_id
 from .downloads import Downloads, size_text
+from .respostas import Suggestions, order
 from .media import Media, Song, accent
 from .touch import TouchButton
 from .voice import VoiceJob
@@ -48,11 +49,12 @@ RESTING = (IDLE, MUSIC, TRACK)
 NOTICE, TIMER = "notice", "timer"  # a passing notice; the timer page
 CALL = "call"  # the Discord call
 AGENT = "agent"  # Antigravity, and Claude Code inside it
-PAGES = (MENU, TIMER, CALL, AGENT)
+REPLY = "reply"  # a message, and what to answer
+PAGES = (MENU, TIMER, CALL, AGENT, REPLY)
 DISCORD, DEVELOPERS = "com.squirrel.Discord.Discord", "https://discord.com/developers/applications"
 LISTENING, WORKING, BUSY, ANSWER = "listening", "working", "busy", "answer"
 VOICE = (LISTENING, WORKING, BUSY, ANSWER)
-STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, WAITING, ANSWER)  # nothing moves once the capsule settles
+STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, WAITING, ANSWER)  # nothing moves once the capsule settles
 TOP = 4
 POSITION = config.DATA_DIR / "posicao.json"
 NO_SHORTCUT = config.DATA_DIR / "sem_atalho"  # exists when Ctrl + Windows was turned off
@@ -68,7 +70,7 @@ _SCAN = (208.0, 204.0, 46.0)
 _ANSWER_MARGIN = 84
 _LINE, _LINES = 42.0, 3  # each session in the panel, and how many are seen at once
 _SIZES = {IDLE: (116.0, 30.0, 15.0), MENU: _PANEL, MUSIC: (196.0, 34.0, 17.0), TRACK: (344.0, 84.0, 30.0),
-          NOTICE: (344.0, 84.0, 30.0), TIMER: (520.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
+          NOTICE: (344.0, 84.0, 30.0), TIMER: (520.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
           WORKING: (460.0, 104.0, 36.0), BUSY: (268.0, 38.0, 19.0)}
 _HOVER = {IDLE: (132.0, 34.0, 17.0), MUSIC: (212.0, 38.0, 19.0)}
 # The cover travels between these places: from left, top, width, height, corner, opacity.
@@ -79,7 +81,7 @@ _VIDEO = {MUSIC: (7.0, 6.0, 36.0, 22.0, 6.0, 100.0), TRACK: (14.0, 14.0, 96.0, 5
 # And the sound bars between these: from right, middle, scale, opacity.
 _BARS = {MUSIC: (21.0, 17.0, 100.0, 100.0), TRACK: (36.0, 42.0, 170.0, 100.0), MENU: (38.0, 38.0, 150.0, 100.0)}
 # Segoe Fluent Icons (Windows 11), then the older set with the same codes.
-_ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a",
+_ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a", "send": "\ue724", "back": "\ue72b",
           "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "volume": "\ue767", "muted": "\ue74f"}
 _STYLE = """
 QSlider::groove:horizontal{height:6px;border-radius:3px;background:rgba(255,255,255,46)}
@@ -96,6 +98,16 @@ _MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", 
            "novembro", "dezembro")
 _GREEN, _RED = QColor("#23a55a"), QColor("#f23f43")  # Discord's own
 _ORANGE, _BLUE, _RED_SOFT = QColor("#ff9f0a"), QColor("#64b5ff"), QColor("#ff6961")
+
+
+@dataclass
+class Letter:
+    """A message that arrived and the answer being prepared. Kept only in memory."""
+    app: str
+    who: str
+    text: str
+    ideas: list | None = None  # None while Claude thinks
+    draft: str = ""  # shown for the person to confirm
 
 
 @dataclass
@@ -143,7 +155,7 @@ def _ramp(t: float, start: float, length: float) -> float:
 
 
 class DesktopIsland(Island):
-    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None):
+    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions):
         super().__init__()
         # Before the window flags: Windows reads this only when the window is created.
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -172,6 +184,10 @@ class DesktopIsland(Island):
         self._accent, self._dance = QColor("#f5f5f7"), 0.0
         self._notice: Notice | None = None
         self._queue: list[Notice] = []
+        self._letter: Letter | None = None
+        self._latest: Letter | None = None
+        self._letters: dict[str, list[str]] = {}  # the latest messages of each conversation
+        self._make_ideas, self._ideas = make_ideas, []
         self._ends_at, self._timer_left = None, None  # running, or paused with this much left
         self._download = None
         self._events, self._told = [], set()
@@ -311,7 +327,30 @@ class DesktopIsland(Island):
             chip.setParent(self.agent_page)
             chip.setGeometry(24 + 126 * n, 54, 120, 40)
             self._project_btns.append(chip)
-        self._pages, self._fades = {MENU: self.menu, TIMER: self.timer_page, CALL: self.call_page, AGENT: self.agent_page}, {}
+        self.reply_page = QWidget(self)
+        self.reply_page.setGeometry(int((self.width() - wide) / 2), TOP, int(wide), int(_SIZES[REPLY][1]))
+        self._idea_btns = []
+        for n in range(3):
+            idea = touch("", "", lambda _=False, n=n: self._draft(self._letter.ideas[n]), "pill", size=13)
+            idea.setParent(self.reply_page)
+            idea.setGeometry(24, 90 + 42 * n, int(wide) - 24 - 66 * 3 - 40, 40)
+            self._idea_btns.append(idea)
+        self.say_btn = touch(_ICONS["talk"], "Falar a resposta", self._dictate_reply, "round", "Falar")
+        self.type_btn = touch(_ICONS["write"], "Escrever a resposta", lambda: self._type_reply(), "round", "Escrever")
+        self.whats_btn = touch(_ICONS["open"], "Abrir o WhatsApp", self._open_letter, "round", "Abrir")
+        self.send_btn = touch(_ICONS["send"], "Enviar esta resposta", self._send_reply, "round", "Enviar")
+        self.send_btn.fill = QColor("#1f9d55")
+        self.change_btn = touch(_ICONS["write"], "Mudar o texto", lambda: self._type_reply(self._letter.draft), "round", "Mudar")
+        self.back_btn = touch(_ICONS["back"], "Voltar às sugestões", lambda: self._draft(""), "round", "Voltar")
+        for n, button in ((3, self.say_btn), (2, self.type_btn), (1, self.whats_btn),
+                          (3, self.send_btn), (2, self.change_btn), (1, self.back_btn)):
+            button.setParent(self.reply_page)
+            button.setGeometry(int(wide) - 24 - 66 * n, 116, 62, 72)
+        self.hear_btn = touch(_ICONS["volume"], "Ouvir a mensagem", self._hear_letter, "pill", size=15)
+        self.hear_btn.setParent(self.reply_page)
+        self.hear_btn.setGeometry(int(wide) - 24 - 44, 18, 44, 40)
+        self._pages, self._fades = {MENU: self.menu, TIMER: self.timer_page, CALL: self.call_page, AGENT: self.agent_page,
+                                    REPLY: self.reply_page}, {}
         for page in self._pages.values():
             effect = QGraphicsOpacityEffect(page, opacity=0.0)
             page.setGraphicsEffect(effect)
@@ -464,6 +503,8 @@ class DesktopIsland(Island):
             self._show_call_buttons()
         if state == AGENT:
             self._show_agent_buttons()
+        if state == REPLY:
+            self._show_reply_buttons()
         if state == WORKING:
             self._shrink.start()
         self._t0 = time.monotonic()
@@ -891,7 +932,129 @@ class DesktopIsland(Island):
 
     def message_came(self, app: str, who: str, text: str) -> None:
         self.notify(Notice(who, text, icons.of_app(app), "\ue8bd", QColor("#30d158"),
-                           action=lambda: os.startfile("shell:AppsFolder\\" + app)))
+                           action=lambda: self.open_letter(Letter(app, who, text))))
+        self._letters[who] = (self._letters.pop(who, []) + [text])[-6:]
+        self._latest = Letter(app, who, text)
+        while len(self._letters) > 20:
+            self._letters.pop(next(iter(self._letters)))
+
+    # ---- answering a message ----
+    def open_letter(self, letter: Letter) -> None:
+        """Only now does Claude see the message, to suggest answers."""
+        for old in self._ideas:
+            old.cancel()
+        self._ideas = [i for i in self._ideas if i.isRunning()]
+        self._letter = letter
+        ideas = self._make_ideas(letter.who, self._letters.get(letter.who, [letter.text]))
+        ideas.found.connect(lambda texts: self._ideas_came(letter, texts))
+        self._ideas.append(ideas)
+        ideas.start()
+        self._show_letter()
+
+    def _show_letter(self) -> None:
+        self.go(REPLY)
+        if not self.underMouse():
+            self._close_menu.start(20000)
+
+    def _ideas_came(self, letter: Letter, texts: list) -> None:
+        letter.ideas = texts
+        if letter is self._letter and self.state == REPLY:
+            self._show_reply_buttons()
+            self.update()
+
+    def _show_reply_buttons(self) -> None:
+        letter, writing = self._letter, bool(self._letter.draft)
+        for button in (self.say_btn, self.type_btn, self.whats_btn):
+            button.setVisible(not writing)
+        for button in (self.send_btn, self.change_btn, self.back_btn):
+            button.setVisible(writing)
+        self.hear_btn.setVisible(self._speaker is not None and speech.chosen() is not None)
+        metrics = QFontMetrics(self._font(13, QFont.DemiBold))
+        for n, button in enumerate(self._idea_btns):
+            there = not writing and n < len(letter.ideas or [])
+            button.setVisible(there)
+            if there:
+                button.setText(metrics.elidedText(letter.ideas[n], Qt.ElideRight, button.width() - 26))
+                button.setToolTip(letter.ideas[n])
+                button.setAccessibleName(f"Sugestão: {letter.ideas[n]}")
+
+    def _draft(self, text: str) -> None:
+        self._letter.draft = text
+        self._show_reply_buttons()
+        self.update()
+
+    def _open_letter(self) -> None:
+        app = self._letter.app
+        self.go(IDLE)
+        try:
+            os.startfile("shell:AppsFolder\\" + app)
+        except OSError:
+            logging.warning("WhatsApp could not be opened")
+
+    def _hear_letter(self) -> None:
+        self._hush()
+        self._speaker.say(f"{self._letter.who} disse: {self._letter.text}")
+
+    def _dictate_reply(self) -> None:
+        self._start_voice(Dictation, self._dictated_reply)
+
+    def _dictated_reply(self, ok: bool, text: str) -> None:
+        if self._again:
+            return
+        if ok:
+            self._letter.draft = text
+        self._show_letter()  # shown first: speech can be misheard
+
+    def _type_reply(self, text: str = "") -> None:
+        letter = self._letter
+        self.go(IDLE)
+        text, ok = QInputDialog.getMultiLineText(None, f"Responder a {letter.who}", "Sua resposta:", text, Qt.WindowStaysOnTopHint)
+        if ok and text.strip():
+            letter.draft = text.strip()
+        self._letter = letter
+        self._show_letter()
+
+    def _send_reply(self) -> None:
+        """The person has just seen this text and to whom it goes."""
+        letter = self._letter
+        if self._listening() or not letter.draft:
+            return
+        self._heard = f"Para {letter.who}: “{letter.draft}”"
+        self._start_voice(lambda: self._make_voice(order(letter.app, letter.who, letter.draft)), self._answered, True)
+        self._say("Enviando…")
+
+    def _paint_reply(self, p: QPainter, w: float) -> None:
+        letter, left = self._letter, -w / 2 + 28
+        if letter is None:
+            return
+        logo = icons.of_app(letter.app)
+        if logo:
+            self._paint_icon(p, logo, QRectF(left, 20, 44, 44), 12)
+
+        def write(area, font, color, text, rows):
+            p.setFont(font)
+            p.setPen(color)
+            metrics = QFontMetrics(font)
+            text = " ".join(text.split())
+            flags = Qt.AlignLeft | (Qt.TextWordWrap | Qt.AlignTop if rows > 1 else Qt.AlignVCenter)
+            box = QRectF(0, 0, area.width(), 2000).toRect()
+            if rows == 1:
+                text = metrics.elidedText(text, Qt.ElideRight, int(area.width()))
+            cut = text
+            while rows > 1 and cut and metrics.boundingRect(box, flags, text).height() > area.height():
+                cut = cut[:int(len(cut) * 0.93)]
+                text = cut.rstrip() + "…"
+            p.drawText(area, flags, text)
+        white, dim = QColor("#f5f5f7"), QColor(245, 245, 247, 175)
+        write(QRectF(left + 58, 16, w - 180, 20), self._font(14, QFont.DemiBold), white, letter.who, 1)
+        write(QRectF(left + 58, 38, w - 180, 40), self._font(13), dim, letter.text, 2)
+        wide = w - 28 - 24 - 66 * 3 - 24
+        if letter.draft:
+            write(QRectF(left, 94, wide, 18), self._font(12), dim, "Enviar esta resposta?", 1)
+            write(QRectF(left, 116, wide, 92), self._font(14), white, letter.draft, 4)
+        elif not letter.ideas:
+            write(QRectF(left, 128, wide, 44), self._font(13), dim,
+                  "Pensando em respostas…" if letter.ideas is None else "Sem sugestões agora. Fale ou escreva a sua.", 1)
 
     def download_changed(self, progress) -> None:
         before, self._download = self._download, progress
@@ -1433,6 +1596,8 @@ class DesktopIsland(Island):
             self._paint_call(p, w)
         elif state == AGENT:
             self._paint_agent(p, w)
+        elif state == REPLY:
+            self._paint_reply(p, w)
         elif state == TRACK:
             self._paint_names(p, song, w, 124 if self._wide else 84, 19)
         elif state == MENU:
@@ -1528,13 +1693,13 @@ class DesktopIsland(Island):
             self._place_dot()
             self._animate(_SIZES[self.state])
         elif self.state in PAGES:
-            self._close_menu.start()
+            self._close_menu.start(8000 if self.state == REPLY else 900)
         elif self.state == NOTICE:
             self._collapse.start(1500)
 
     def _left(self) -> None:
         if self.slider.isSliderDown():
-            self._close_menu.start()
+            self._close_menu.start(900)
         elif self.state in PAGES:
             self.go(IDLE)
 
@@ -1582,6 +1747,8 @@ class DesktopIsland(Island):
             keys.setCheckable(True)
             keys.setChecked(not NO_SHORTCUT.exists())
             keys.toggled.connect(self.use_shortcut)
+            if self._latest:
+                menu.addAction("Responder a última mensagem", lambda: self.open_letter(self._latest))
             menu.addAction("Conectar contas", self.show_accounts)
             menu.addAction("Testar o rosto", self.test_face)
             menu.addAction("Fechar a ilha", QApplication.quit)
@@ -1846,6 +2013,9 @@ class DesktopIsland(Island):
         if self._job and self._job.isRunning():
             self._job.cancel()
             self._job.wait(3000)
+        for ideas in self._ideas:
+            ideas.cancel()
+            ideas.wait(2000)
         for source in self._sources:
             source.stop()
         for source in self._sources:

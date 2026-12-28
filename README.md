@@ -12,7 +12,7 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 
 - **Falar com a IA:** clique no microfone ou aperte **Ctrl + Windows** e peça em voz alta. Ela responde falando e pode abrir programas, pesquisar e usar o computador.
 - **Música e vídeo:** capa, título e controles do que estiver tocando (Spotify, navegador ou outro player).
-- **WhatsApp:** mostra as mensagens que chegam.
+- **WhatsApp:** mostra as mensagens que chegam e sugere respostas.
 - **Discord:** quem está na chamada, mudo, ensurdecer e sair.
 - **Claude Code e Antigravity:** cada sessão aberta, o que ela está fazendo agora, os últimos passos e os agentes trabalhando. Clique em uma sessão para ver os detalhes.
 - **Também:** timer, downloads, próximo compromisso, volume e bloqueio da tela.
@@ -32,6 +32,12 @@ As imagens são da própria ilha, com músicas, nomes e mensagens inventados.
 **Mensagem do WhatsApp**
 
 ![Mensagem do WhatsApp na ilha](docs/imagens/whatsapp.png)
+
+Clique no aviso para responder dali mesmo: escolha uma sugestão, fale ou escreva. Nada é enviado antes de você ver o texto e clicar em **Enviar**.
+
+![Sugestões de resposta na ilha](docs/imagens/responder.png)
+
+Para sugerir, a ilha manda ao Claude, pela sua conta, o nome da conversa e as últimas mensagens que chegaram dela. Isso só acontece quando você abre o aviso.
 
 **Chamada do Discord**
 
@@ -76,7 +82,7 @@ O Antigravity e as sessões do Claude Code aparecem sozinhos, se estiverem no PC
 - **Conexões do Discord e da agenda:** ficam criptografadas para o seu usuário do Windows.
 - **Voz:** vira texto no seu PC. O áudio não é gravado nem enviado.
 - **O que vai para o Claude:** o texto do pedido e, quando a IA precisa usar o computador, imagens da sua tela. Vão pela sua conta do Claude.
-- **WhatsApp:** a ilha só lê a notificação do Windows e mostra na tela.
+- **WhatsApp:** a ilha lê a notificação do Windows e mostra na tela. Se você clicar nela, o nome da conversa e as últimas mensagens recebidas vão para o Claude sugerir respostas. A ilha não guarda essas mensagens em arquivo.
 - **Atalho Ctrl + Windows:** só verifica se as teclas estão apertadas naquele instante. O que você digita não é lido nem guardado.
 
 A IA pode errar. Quando ela usa o computador, o [DeskDive](https://github.com/lymvista/DeskDive) pede confirmação em ações delicadas e para se você mexer no mouse. Não use para compras, senhas ou dados de banco.
