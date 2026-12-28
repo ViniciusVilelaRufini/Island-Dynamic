@@ -36,11 +36,12 @@ from .island import FAILED, IDLE, SCANNING, SUCCESS, Island
 from . import agenda, gmail, icons, plugins, resumo, speech, temas, texto, voice
 from .antigravity import APP as ANTIGRAVITY, Antigravity, Dictation
 from .atalho import Shortcut
-from .contas import Accounts
+from .contas import WHATSAPP, Accounts
 from .claude_code import APP as CLAUDE, ClaudeCode, Session
 from .discord import Call, Discord, valid_id
 from .downloads import Downloads, size_text
-from .conversa import Conversation
+from .conversa import Conversation, People, paint_person
+from .fotos import Photo
 from .respostas import Suggestions, order
 from .media import Media, Song, accent
 from .touch import TouchButton
@@ -54,11 +55,12 @@ CALL = "call"  # the Discord call
 AGENT = "agent"  # Antigravity, and Claude Code inside it
 REPLY = "reply"  # a message, and what to answer
 CHAT = "chat"  # the written conversation with the island
-PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT)
+CHATS = "chats"  # what people wrote on WhatsApp
+PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT, CHATS)
 DISCORD, DEVELOPERS = "com.squirrel.Discord.Discord", "https://discord.com/developers/applications"
 LISTENING, WORKING, BUSY, ANSWER = "listening", "working", "busy", "answer"
 VOICE = (LISTENING, WORKING, BUSY, ANSWER)
-STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, CHAT, WAITING, ANSWER)  # nothing moves once the capsule settles
+STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, WAITING, ANSWER)  # nothing moves once the capsule settles
 TOP = 4
 POSITION = config.DATA_DIR / "posicao.json"
 NO_SHORTCUT = config.DATA_DIR / "sem_atalho"  # exists when Ctrl + Windows was turned off
@@ -74,7 +76,7 @@ _SCAN = (208.0, 204.0, 46.0)
 _ANSWER_MARGIN = 84
 _LINE, _LINES = 42.0, 3  # each session in the panel, and how many are seen at once
 _SIZES = {IDLE: (116.0, 30.0, 15.0), MENU: _PANEL, MUSIC: (196.0, 34.0, 17.0), TRACK: (344.0, 84.0, 30.0),
-          NOTICE: (344.0, 84.0, 30.0), TIMER: (590.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
+          NOTICE: (344.0, 84.0, 30.0), TIMER: (590.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), CHATS: (700.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
           WORKING: (460.0, 104.0, 36.0), BUSY: (268.0, 38.0, 19.0)}
 _HOVER = {IDLE: (132.0, 34.0, 17.0), MUSIC: (212.0, 38.0, 19.0)}
 # The cover travels between these places: from left, top, width, height, corner, opacity.
@@ -125,6 +127,7 @@ class Notice:
     color: QColor | None = None
     action: Callable | None = None
     seconds: float = 6.0
+    person: str = ""  # whose picture is shown instead
 
 
 def clock(seconds: float) -> str:
@@ -161,7 +164,7 @@ def _ramp(t: float, start: float, length: float) -> float:
 
 
 class DesktopIsland(Island):
-    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer):
+    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer, make_photo=Photo):
         super().__init__()
         # Before the window flags: Windows reads this only when the window is created.
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -175,7 +178,7 @@ class DesktopIsland(Island):
         self._art_at, self._bars_at = Spring((7.0, 5.0, 20.0, 20.0, 6.0, 0.0)), Spring((21.0, 15.0, 100.0, 0.0))
         # The round chat button beside the capsule: distance from its right edge, size, opacity.
         # On the other side, a second one while there is a Discord call; after the first, one while Antigravity works.
-        self._dots = {name: Spring((-15.0, 12.0, 0.0)) for name in ("agent", "chat", "call")}
+        self._dots = {name: Spring((-15.0, 12.0, 0.0)) for name in ("agent", "chat", "call", "people")}
         self._dot_at, self._on_dot = self._dots["chat"], None
         self._call: Call | None = None
         self._job, self._job_step, self._busy = None, "", None  # our request to Antigravity; what it does by itself
@@ -197,6 +200,12 @@ class DesktopIsland(Island):
         self._morning = QTimer(self, interval=60000, timeout=self._good_morning)
         self._morning.start()
         self._letter: Letter | None = None
+        # WhatsApp, as far as the island has seen, only in memory: person -> [(written by me, text, when)], latest person last.
+        self._talks: dict[str, list[tuple[bool, str, float]]] = {}
+        self._unread: dict[str, int] = {}
+        self._photos: dict[str, QImage] = {}
+        self._photo_jobs: list = []
+        self._with, self._whats = "", ""  # the conversation shown, and WhatsApp's identifier
         self._latest: Letter | None = None
         self._letters: dict[str, list[str]] = {}  # the latest messages of each conversation
         self._make_ideas, self._ideas = make_ideas, []
@@ -250,7 +259,7 @@ class DesktopIsland(Island):
         self._first = 0  # the first line shown, when there are more than fit
         self._load_logo()
         self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail) if x]
-        self._make_writer = make_writer
+        self._make_writer, self._make_photo = make_writer, make_photo
         self._mail, self._make_answer, self._answers = mail, make_answer, []
         if mail:
             mail.arrived.connect(self.mail_came)
@@ -380,8 +389,29 @@ class DesktopIsland(Island):
         for button, x, y in ((self.chat_talk, 112, 220), (self.chat_send, 68, 220), (self.chat_close, 54, 12)):
             button.setParent(self.chat)
             button.setGeometry(int(wide) - x, y, 40, 40)
+        self.chat_people = touch("", "Conversas do WhatsApp", lambda: self.open_chats(), "bare", size=18, draw=self._draw_whatsapp)
+        self.chat_people.setParent(self.chat)
+        self.chat_people.setGeometry(int(wide) - 54, 54, 40, 40)
+        wide, tall, _ = _SIZES[CHATS]
+        self.chats_page = QWidget(self)
+        self.chats_page.setGeometry(int((self.width() - wide) / 2), TOP, int(wide), int(tall))
+        self.people = People(self.chats_page)
+        self.people.setGeometry(18, 18, 232, 240)
+        self.people.photos = self._photos
+        self.people.chosen.connect(self._talk_with)
+        self.talk_page = Conversation(self.chats_page, int(wide) - 244, int(tall), 48, 58, "As mensagens que chegarem aparecem aqui")
+        self.talk_page.move(244, 0)
+        self.talk_page.asked.connect(self._send_to_person)
+        self.talk_page.left.connect(lambda: self.go(IDLE))
+        self.talk_send = touch(_ICONS["send"], "Enviar pelo WhatsApp", self.talk_page.send, "bare", size=18)
+        self.talk_ideas = touch("Sugestões", "Sugerir respostas para a última mensagem", self._ideas_for_person, "pill", size=12)
+        self.talk_open = touch(_ICONS["open"], "Abrir o WhatsApp", self._open_whatsapp, "bare", size=15)
+        self.talk_close = touch(_ICONS["close"], "Fechar", lambda: self.go(IDLE), "bare", size=12)
+        for button, x, y, w in ((self.talk_send, 62, 220, 40), (self.talk_ideas, 202, 14, 92), (self.talk_open, 104, 13, 38), (self.talk_close, 62, 13, 38)):
+            button.setParent(self.chats_page)
+            button.setGeometry(int(wide) - x, y, w, 40 if y > 100 else 36)
         self._pages, self._fades = {MENU: self.menu, TIMER: self.timer_page, CALL: self.call_page, AGENT: self.agent_page,
-                                    REPLY: self.reply_page, CHAT: self.chat}, {}
+                                    REPLY: self.reply_page, CHAT: self.chat, CHATS: self.chats_page}, {}
         for page in self._pages.values():
             effect = QGraphicsOpacityEffect(page, opacity=0.0)
             page.setGraphicsEffect(effect)
@@ -520,7 +550,7 @@ class DesktopIsland(Island):
         if self.state != state or state == NOTICE:
             self._old = self._scene()  # drawn fading out under the new one
         self.state = state
-        self._take_keyboard(state == CHAT)
+        self._take_keyboard(state in (CHAT, CHATS))
         if state in PAGES:
             self._reveal.start()
         else:
@@ -554,10 +584,12 @@ class DesktopIsland(Island):
         small = self.state in _HOVER
         if not small:
             self._on_dot = None
+        works = bool(self._agent_works() or self._claude_state() != "idle")
         for name, spring in self._dots.items():
-            if small and {"chat": True, "call": self._call, "agent": self._agent_works() or self._claude_state() != "idle"}[name]:
+            if small and {"chat": True, "call": self._call, "agent": works, "people": self._unread}[name]:
                 size = _SIZES[self.state][1]
-                spring.target = (8 + size / 2 + (size + 8 if name == "agent" else 0), size + (5 if self._on_dot == name else 0), 100.0)
+                before = {"agent": 1, "people": 1 + works}.get(name, 0)
+                spring.target = (8 + size / 2 + (size + 8) * before, size + (5 if self._on_dot == name else 0), 100.0)
             else:
                 spring.target = (-15.0, 12.0, 0.0)
 
@@ -607,6 +639,16 @@ class DesktopIsland(Island):
         p.setPen(QPen(_GREEN, 2.2) if talking else QPen(ring, 2.2) if name == "agent" else QPen(QColor(255, 255, 255, 90), 1.2))
         p.setBrush(QColor("#f5f5f7") if bright and name == "chat" else self._skin)
         p.drawEllipse(centre, size / 2, size / 2)
+        if name == "people":
+            who = next(reversed(self._unread), "")
+            if who:
+                half = size / 2 - 2
+                paint_person(p, who, self._photos.get(who), QRectF(centre.x() - half, centre.y() - half, half * 2, half * 2))
+                p.setPen(QPen(self._skin, 1.5))
+                p.setBrush(QColor("#25d366"))
+                p.drawEllipse(centre + QPointF(size * 0.36, -size * 0.32), 5, 5)
+            p.restore()
+            return
         logo = icons.of_app({"call": DISCORD, "agent": ANTIGRAVITY if self._agent_works() else CLAUDE}[name]) if name != "chat" else None
         if logo:
             half = size / 2 - (3 if name == "call" else 7)
@@ -796,7 +838,9 @@ class DesktopIsland(Island):
         p.translate(-w / 2 + 42, 42)
         p.scale(pop, pop)
         box = QRectF(-24, -24, 48, 48)
-        if n.image:
+        if n.person in self._photos:
+            paint_person(p, n.person, self._photos[n.person], box)
+        elif n.image:
             self._paint_icon(p, n.image, box, 13)
         else:
             tint = QColor(n.color)
@@ -900,8 +944,8 @@ class DesktopIsland(Island):
             page.raise_()
             self._clip_menu()
             self._fade_to(page, 1.0, 170)
-            if self.state == CHAT:
-                self.chat.line.setFocus()
+            if self.state in (CHAT, CHATS):
+                (self.chat if self.state == CHAT else self.talk_page).line.setFocus()
 
     def _fade_to(self, page: QWidget, opacity: float, duration: int) -> None:
         effect, fade = self._fades[page]
@@ -976,12 +1020,115 @@ class DesktopIsland(Island):
 
     def message_came(self, app: str, who: str, text: str) -> None:
         self.notify(Notice(who, text, icons.of_app(app), "\ue8bd", QColor("#30d158"),
-                           action=lambda: self.open_letter(Letter(app, who, text))), can_wait=True)
+                           action=lambda: self.open_letter(Letter(app, who, text)), person=who), can_wait=True)
+        self._whats = app
+        self._keep(who, False, text)
+        self._find_photo(who)
         self._recent = [m for m in self._recent[-39:] if m[0] > time.time() - 86400] + [(time.time(), who, text)]
         self._letters[who] = (self._letters.pop(who, []) + [text])[-6:]
         self._latest = Letter(app, who, text)
         while len(self._letters) > 20:
             self._letters.pop(next(iter(self._letters)))
+
+    # ---- WhatsApp conversations ----
+    def _keep(self, who: str, mine: bool, text: str) -> None:
+        self._talks[who] = (self._talks.pop(who, []) + [(mine, text, time.time())])[-40:]
+        while len(self._talks) > 30:
+            old = next(iter(self._talks))
+            del self._talks[old]
+            self._unread.pop(old, None)
+        shown = self.state == CHATS and self._with == who
+        if not mine and not shown:
+            self._unread[who] = self._unread.pop(who, 0) + 1
+        if shown:
+            self.talk_page.add(text, mine)
+        self._list_people()
+        if self.state in _HOVER:
+            self._place_dot()
+            self._animate(self._spring.target)
+
+    def _list_people(self) -> None:
+        rows = []
+        for who, said in reversed(self._talks.items()):
+            mine, text, when = said[-1]
+            rows.append((who, ("Você: " if mine else "") + text, f"{datetime.fromtimestamp(when):%H:%M}", self._unread.get(who, 0)))
+        self.people.fill(rows, self._with)
+
+    def _find_photo(self, who: str) -> None:
+        if who in self._photos:
+            return
+        job = self._make_photo(who)
+        job.found.connect(self._photo_came)
+        self._photo_jobs = [j for j in self._photo_jobs if j.isRunning()] + [job]
+        job.start()
+
+    def _photo_came(self, who: str, photo: QImage) -> None:
+        while len(self._photos) >= 60:
+            del self._photos[next(iter(self._photos))]
+        self._photos[who] = photo
+        self.people.update()
+        self.update()
+
+    def open_chats(self, who: str = "") -> None:
+        who = who or next(reversed(self._unread), "") or self._with or next(reversed(self._talks), "")
+        self.go(CHATS)
+        self._talk_with(who)
+        if not self.underMouse():
+            self._close_menu.start(30000)
+
+    def _talk_with(self, who: str) -> None:
+        if who != self._with:
+            self.talk_page.line.clear()  # never sent to somebody else by mistake
+        self._with = who
+        self._unread.pop(who, None)
+        self.talk_page.clear()
+        for mine, text, _ in self._talks.get(who, []):
+            self.talk_page.add(text, mine)
+        for w in (self.talk_ideas, self.talk_send, self.talk_page.line):
+            w.setVisible(bool(who))
+        self.talk_page.line.setPlaceholderText(QFontMetrics(self._font(14)).elidedText(f"Mensagem para {who}", Qt.ElideRight, 290))
+        self.talk_page.line.setFocus()
+        self._list_people()
+        self.update()
+
+    def _send_to_person(self, text: str) -> None:
+        if self._listening() or not self._with:
+            return  # what was typed stays there
+        self.talk_page.line.clear()
+        self._letter = Letter(self._whats, self._with, text, ideas=[], draft=text)
+        self._send_reply()
+
+    def _ideas_for_person(self) -> None:
+        theirs = [text for mine, text, _ in self._talks.get(self._with, []) if not mine]
+        if theirs:
+            self.open_letter(Letter(self._whats, self._with, theirs[-1]))
+
+    def _open_whatsapp(self) -> None:
+        self.go(IDLE)
+        try:
+            os.startfile("shell:AppsFolder\\" + (self._whats or WHATSAPP))
+        except OSError:
+            logging.warning("WhatsApp could not be opened")
+
+    def _draw_whatsapp(self, p: QPainter) -> None:
+        logo = icons.of_app(WHATSAPP)
+        middle = QRectF(-11, -11, 22, 22)
+        if logo:
+            self._paint_icon(p, logo, middle, 7)
+        else:
+            self._symbol(p, middle, _ICONS["chat"], QColor("#25d366"), 18)
+
+    def _paint_chats(self, p: QPainter, w: float) -> None:
+        p.setPen(QColor(255, 255, 255, 28))
+        p.drawLine(QPointF(-w / 2 + 256, 22), QPointF(-w / 2 + 256, 254))
+        if not self._with:
+            return
+        paint_person(p, self._with, self._photos.get(self._with), QRectF(-w / 2 + 268, 16, 32, 32))
+        font = self._font(14, QFont.DemiBold)
+        p.setFont(font)
+        p.setPen(QColor("#f5f5f7"))
+        p.drawText(QRectF(-w / 2 + 310, 16, 180, 32), Qt.AlignVCenter | Qt.AlignLeft,
+                   QFontMetrics(font).elidedText(self._with, Qt.ElideRight, 180))
 
     # ---- the written conversation ----
     def _take_keyboard(self, wanted: bool) -> None:
@@ -1122,6 +1269,8 @@ class DesktopIsland(Island):
         self._show_letter()
 
     def _show_letter(self) -> None:
+        self._unread.pop(self._letter.who, None)  # it has been seen
+        self._list_people()
         self.go(REPLY)
         if not self.underMouse():
             self._close_menu.start(20000)
@@ -1193,8 +1342,15 @@ class DesktopIsland(Island):
         if self._listening() or not letter.draft:
             return
         self._heard = f"Para {letter.who}: “{letter.draft}”"
-        self._start_voice(lambda: self._make_voice(order(letter.app, letter.who, letter.draft)), self._answered, True)
+        self._start_voice(lambda: self._make_voice(order(letter.app, letter.who, letter.draft)),
+                          lambda ok, text: self._sent(letter, ok, text), True)
         self._say("Enviando…")
+
+    def _sent(self, letter: Letter, ok: bool, text: str) -> None:
+        if ok and not self._voice.paused and text.lstrip("“\"").lower().startswith("enviada"):
+            self._keep(letter.who, True, letter.draft)
+            letter.draft = ""
+        self._answered(ok, text)
 
     def _paint_reply(self, p: QPainter, w: float) -> None:
         letter, left = self._letter, -w / 2 + 28
@@ -1208,6 +1364,8 @@ class DesktopIsland(Island):
             p.setBrush(tint)
             p.drawRoundedRect(QRectF(left, 20, 44, 44), 12, 12)
             self._symbol(p, QRectF(left, 20, 44, 44), _ICONS["mail"], _MAIL, 22)
+        elif letter.who in self._photos:
+            paint_person(p, letter.who, self._photos[letter.who], QRectF(left, 20, 44, 44))
         elif logo:
             self._paint_icon(p, logo, QRectF(left, 20, 44, 44), 12)
 
@@ -1884,6 +2042,8 @@ class DesktopIsland(Island):
             self._paint_reply(p, w)
         elif state == CHAT:
             pass  # its own widgets show everything
+        elif state == CHATS:
+            self._paint_chats(p, w)
         elif state == TRACK:
             self._paint_names(p, song, w, 124 if self._wide else 84, 19)
         elif state == MENU:
@@ -1979,14 +2139,14 @@ class DesktopIsland(Island):
             self._place_dot()
             self._animate(_SIZES[self.state])
         elif self.state in PAGES:
-            self._close_menu.start({REPLY: 8000, CHAT: 30000}.get(self.state, 900))
+            self._close_menu.start({REPLY: 8000, CHAT: 30000, CHATS: 30000}.get(self.state, 900))
         elif self.state == NOTICE:
             self._collapse.start(1500)
 
     def _left(self) -> None:
         if self.slider.isSliderDown():
             self._close_menu.start(900)
-        elif self.state == CHAT and (self.chat.line.text() or self._listening()):
+        elif self.state == CHAT and (self.chat.line.text() or self._listening()) or self.state == CHATS and self.talk_page.line.text():
             self._close_menu.start(30000)
         elif self.state in PAGES:
             self.go(IDLE)
@@ -2025,7 +2185,7 @@ class DesktopIsland(Island):
             menu.exec(event.globalPosition().toPoint())
         elif event.button() == Qt.LeftButton:
             if name := self._is_dot(event.position()):
-                {"chat": self.open_chat, "call": lambda: self.go(CALL), "agent": self.show_agent}[name]()
+                {"chat": self.open_chat, "call": lambda: self.go(CALL), "agent": self.show_agent, "people": self.open_chats}[name]()
             elif self.state == AGENT and self._press_line(event.position()):
                 pass
             elif self.state in RESTING:
@@ -2058,6 +2218,7 @@ class DesktopIsland(Island):
             focus.addAction("Encerrar", lambda: self.start_focus(0))
         if self._latest:
             menu.addAction("Responder a última mensagem", lambda: self.open_letter(self._latest))
+        menu.addAction("Conversas do WhatsApp", lambda: self.open_chats())
         mine = menu.addMenu("Plugins")
 
         def fill() -> None:
@@ -2343,6 +2504,8 @@ class DesktopIsland(Island):
         for job in self._writers:
             if hasattr(job, "cancel"):
                 job.cancel()
+        for job in self._photo_jobs:
+            job.wait(2000)
         for job in self._answers:
             job.wait(5000)  # an answer on its way
         for ideas in self._ideas:

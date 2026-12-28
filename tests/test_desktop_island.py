@@ -5,7 +5,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtCore import QObject, QPoint, Qt, Signal, QEvent, QPointF
 from PySide6.QtTest import QTest
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 
 from faceid import desktop
@@ -49,6 +49,20 @@ class FakeIdeas(QObject):
 
     def start(self): pass
     def cancel(self): self.cancelled = True
+    def isRunning(self): return False
+    def wait(self, _): pass
+
+
+class FakePhoto(QObject):
+    found = Signal(str, QImage)
+    made = []
+
+    def __init__(self, who):
+        super().__init__()
+        self.who = who
+        FakePhoto.made.append(self)
+
+    def start(self): pass
     def isRunning(self): return False
     def wait(self, _): pass
 
@@ -100,7 +114,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop.controls, "Volume", lambda: volume)
     monkeypatch.setattr(desktop.controls, "full_screen_app_running", lambda: False)
     workers = []
-    island = desktop.DesktopIsland(lambda: workers.append(FakeWorker()) or workers[-1], FakeVoice, make_ideas=FakeIdeas, make_chat=FakeVoice, make_writer=FakeWriter)
+    island = desktop.DesktopIsland(lambda: workers.append(FakeWorker()) or workers[-1], FakeVoice, make_ideas=FakeIdeas, make_chat=FakeVoice, make_writer=FakeWriter, make_photo=FakePhoto)
     island.show()
     island.calls, island.vol, island.workers = calls, volume, workers
     yield island
@@ -1037,3 +1051,58 @@ def test_a_plugin_runs_only_after_it_is_allowed_and_again_when_it_changes(rig, m
     assert len(asked) == 3 and not rig._writers
     path.write_text("def (", encoding="utf-8")
     assert get().name == "meu (com erro)"
+
+
+def test_whatsapp_conversations(rig):
+    rig._make_ideas = FakeIdeas
+    FakePhoto.made.clear()
+    for who, text in (("Ana", "oi"), ("Beto", "e aí"), ("Ana", "vamos?")):
+        rig.message_came("WA!App", who, text)
+    assert rig._unread == {"Beto": 1, "Ana": 2} and {j.who for j in FakePhoto.made} == {"Ana", "Beto"}
+    picture = QImage(96, 96, QImage.Format_RGB32)
+    picture.fill(QColor("red"))
+    FakePhoto.made[0].found.emit("Ana", picture)
+    rig._queue.clear()
+    rig.go(IDLE)
+    assert rig._dots["people"].target[2] == 100
+    rig.grab()
+    rig.open_chats()
+    rig._show_page()
+    assert rig._with == "Ana" and rig.talk_page.texts() == ["oi", "vamos?"] and "Ana" not in rig._unread
+    assert [row[0] for row in rig.people.rows] == ["Ana", "Beto"]
+    rig.grab()
+    rig.message_came("WA!App", "Ana", "responde")
+    assert rig.talk_page.texts()[-1] == "responde" and "Ana" not in rig._unread
+    rig.talk_page.line.setText("para a Ana")
+    rig.people.chosen.emit("Beto")
+    assert rig._with == "Beto" and not rig.talk_page.line.text()  # not sent to somebody else
+
+
+@pytest.mark.parametrize("answer, kept", [("Enviada para o Beto.", True), ("Não enviada: não achei a conversa.", False)])
+def test_sending_from_a_conversation(rig, answer, kept):
+    rig.message_came("WA!App", "Beto", "e aí")
+    rig._queue.clear()
+    rig.open_chats("Beto")
+    rig.talk_page.line.setText("tudo certo")
+    rig.talk_page.send()
+    assert rig.state == WORKING and '"Beto"' in rig._voice.text and '"tudo certo"' in rig._voice.text
+    end(rig, True, answer)
+    assert (rig._talks["Beto"][-1][:2] == (True, "tudo certo")) is kept
+    assert bool(rig._letter.draft) is not kept
+
+
+def test_every_page_can_be_drawn(rig, monkeypatch):
+    """An error while drawing closes the whole island, and Qt does not raise it."""
+    import sys
+    wrong = []
+    monkeypatch.setattr(sys, "unraisablehook", wrong.append)
+    monkeypatch.setattr(sys, "excepthook", lambda *a: wrong.append(a))
+    rig._letter = desktop.Letter("WA!App", "Ana", "oi", ideas=["Oi!"])
+    rig._talks["Ana"] = [(False, "oi", 0.0)]
+    for state, page in rig._pages.items():
+        rig.go(state)
+        rig._show_page()
+        for button in page.findChildren(desktop.TouchButton):
+            button.grab()
+        rig.grab()
+    assert not wrong

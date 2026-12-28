@@ -1,7 +1,8 @@
 """The written conversation inside the island: balloons, and a line to type in."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 KEPT = 40  # messages, in memory only
@@ -31,15 +32,16 @@ class Conversation(QWidget):
     """Only shows and collects text; the island decides what to do with it."""
     asked, left = Signal(str), Signal()
 
-    def __init__(self, parent: QWidget, wide: int, tall: int, right: int):
+    def __init__(self, parent: QWidget, wide: int, tall: int, right: int, top: int = 16,
+                 hint: str = "Escreva um pedido ou uma pergunta"):
         """right: kept free beside the line, for the buttons."""
         super().__init__(parent)
         self.resize(wide, tall)
         self.setStyleSheet(_STYLE)
         self._most = int((wide - 48) * 0.76)
-        self.empty = QLabel("Escreva um pedido ou uma pergunta", self, alignment=Qt.AlignCenter)
+        self.empty = QLabel(hint, self, alignment=Qt.AlignCenter)
         self.empty.setStyleSheet("color:rgba(245,245,247,150);font:14px 'Segoe UI Variable Text','Segoe UI'")
-        self.empty.setGeometry(24, 16, wide - 48, tall - 80)
+        self.empty.setGeometry(24, top, wide - 48, tall - 64 - top)
         inside = QWidget()
         self._column = QVBoxLayout(inside)
         self._column.setContentsMargins(0, 4, 8, 4)
@@ -48,7 +50,7 @@ class Conversation(QWidget):
         self.area = QScrollArea(self, widgetResizable=True, frameShape=QFrame.NoFrame, focusPolicy=Qt.NoFocus)
         self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.area.setWidget(inside)
-        self.area.setGeometry(24, 16, wide - 48 - 30, tall - 80)
+        self.area.setGeometry(24, top, wide - 48 - (30 if top < 40 else 0), tall - 64 - top)
         bar = self.area.verticalScrollBar()
         bar.rangeChanged.connect(lambda _, end: bar.setValue(end))  # the newest is always seen
         self.line = Line(self, placeholderText="Escreva aqui…", maxLength=4000)
@@ -57,6 +59,13 @@ class Conversation(QWidget):
         self.line.returnPressed.connect(self.send)
         self.line.left.connect(self.left)
         self._rows: list[tuple[QWidget, QLabel]] = []
+
+    def clear(self) -> None:
+        for row, _ in self._rows:
+            self._column.removeWidget(row)
+            row.deleteLater()
+        self._rows = []
+        self.empty.show()
 
     def send(self) -> None:
         if text := self.line.text().strip():
@@ -97,3 +106,100 @@ class Conversation(QWidget):
 
     def texts(self) -> list[str]:
         return [b.text() for _, b in self._rows]
+
+
+def paint_person(p: QPainter, who: str, photo: QImage | None, box: QRectF) -> None:
+    """The picture, or the first letter on a colour of that person's own."""
+    p.save()
+    p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    if photo:
+        shape = QPainterPath()
+        shape.addEllipse(box)
+        p.setClipPath(shape, Qt.IntersectClip)
+        p.drawImage(box, photo)
+    else:
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor.fromHsv(sum(map(ord, who)) * 47 % 360, 110, 150))
+        p.drawEllipse(box)
+        font = QFont("Segoe UI Variable")
+        font.setPixelSize(max(6, round(box.width() * 0.42)))
+        font.setWeight(QFont.DemiBold)
+        p.setFont(font)
+        p.setPen(Qt.white)
+        p.drawText(box, Qt.AlignCenter, next((c for c in who if c.isalnum()), "?").upper())
+    p.restore()
+
+
+class People(QWidget):
+    """Who wrote, the latest first."""
+    chosen = Signal(str)
+    ROW = 48
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.setMouseTracking(True)
+        self.rows: list[tuple[str, str, str, int]] = []  # name, last text, time, unread
+        self.photos: dict[str, QImage] = {}
+        self.now, self._first, self._over = "", 0, None
+
+    def fill(self, rows, now: str) -> None:
+        self.rows, self.now = list(rows), now
+        self._first = max(0, min(self._first, len(self.rows) - self.height() // self.ROW))
+        self.update()
+
+    def _at(self, y: float) -> int | None:
+        n = int(y // self.ROW) + self._first
+        return n if 0 <= n < len(self.rows) else None
+
+    def wheelEvent(self, event):
+        step = -1 if event.angleDelta().y() > 0 else 1
+        self._first = max(0, min(self._first + step, len(self.rows) - self.height() // self.ROW))
+        self.update()
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        self._over = self._at(event.position().y())
+        self.update()
+
+    def leaveEvent(self, _):
+        self._over = None
+        self.update()
+
+    def mousePressEvent(self, event):
+        event.accept()  # does not drag the island
+
+    def mouseReleaseEvent(self, event):
+        n = self._at(event.position().y())
+        if event.button() == Qt.LeftButton and n is not None:
+            self.chosen.emit(self.rows[n][0])
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for place, (who, text, when, unread) in enumerate(self.rows[self._first:self._first + self.height() // self.ROW]):
+            y, wide = place * self.ROW, self.width()
+            if who == self.now or place + self._first == self._over:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 255, 255, 34 if who == self.now else 18))
+                p.drawRoundedRect(QRectF(0, y + 1, wide, self.ROW - 2), 14, 14)
+            paint_person(p, who, self.photos.get(who), QRectF(7, y + 7, 34, 34))
+            for words, size, weight, alpha, top, width in ((who, 13, QFont.DemiBold, 255, 6, wide - 92), (text, 12, QFont.Normal, 160, 24, wide - 78)):
+                font = QFont("Segoe UI Variable")
+                font.setPixelSize(size)
+                font.setWeight(weight)
+                p.setFont(font)
+                p.setPen(QColor(245, 245, 247, alpha))
+                p.drawText(QRectF(49, y + top, width, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                           QFontMetrics(font).elidedText(" ".join(words.split()), Qt.ElideRight, width))
+            p.setPen(QColor(245, 245, 247, 130))
+            font.setPixelSize(11)
+            p.setFont(font)
+            p.drawText(QRectF(wide - 46, y + 6, 38, 18), Qt.AlignRight | Qt.AlignVCenter, when)
+            if unread:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#25d366"))
+                p.drawEllipse(QPointF(wide - 17, y + 34), 8, 8)
+                p.setPen(Qt.black)
+                font.setWeight(QFont.DemiBold)
+                p.setFont(font)
+                p.drawText(QRectF(wide - 27, y + 25, 20, 18), Qt.AlignCenter, str(min(unread, 9)))

@@ -13,7 +13,7 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 - **Falar com a IA:** clique no microfone ou aperte **Ctrl + Windows** e peça em voz alta. Ela responde falando e pode abrir programas, pesquisar e usar o computador.
 - **Chat:** clique na bolinha com o balão, ao lado da ilha, para conversar por escrito.
 - **Música e vídeo:** capa, título e controles do que estiver tocando (Spotify, navegador ou outro player).
-- **WhatsApp:** mostra as mensagens que chegam e sugere respostas.
+- **WhatsApp:** mostra as mensagens que chegam, com a foto da pessoa, junta tudo em conversas e sugere respostas.
 - **Gmail:** avisa quando chega e-mail na aba Principal e deixa responder dali.
 - **Discord:** quem está na chamada, mudo, ensurdecer e sair.
 - **Claude Code e Antigravity:** cada sessão aberta, o que ela está fazendo agora, os últimos passos e os agentes trabalhando. Clique em uma sessão para ver os detalhes.
@@ -39,9 +39,13 @@ As imagens são da própria ilha, com músicas, nomes e mensagens inventados.
 
 ![Mensagem do WhatsApp na ilha](docs/imagens/whatsapp.png)
 
-Clique no aviso para responder dali mesmo: escolha uma sugestão, fale ou escreva. Nada é enviado antes de você ver o texto e clicar em **Enviar**.
+Clique no aviso para responder dali mesmo: escolha uma sugestão, fale ou escreva. Nada é enviado antes de você ver o texto e clicar em **Enviar**. Dentro de uma conversa, o que você digita é enviado com **Enter**.
 
 ![Sugestões de resposta na ilha](docs/imagens/responder.png)
+
+A bolinha com a foto da pessoa abre as conversas. Elas têm só o que chegou nas notificações desde que a ilha foi aberta e o que você respondeu por ela, não o histórico inteiro do WhatsApp.
+
+![Conversas do WhatsApp na ilha](docs/imagens/conversas.png)
 
 Para sugerir, a ilha manda ao Claude, pela sua conta, o nome da conversa e as últimas mensagens que chegaram dela. Isso só acontece quando você abre o aviso.
 
@@ -127,7 +131,7 @@ A primeira linha é o nome que aparece no menu. O plugin pode usar:
 - **Conexões do Discord, da agenda e do Gmail:** ficam criptografadas para o seu usuário do Windows.
 - **Voz:** vira texto no seu PC. O áudio não é gravado nem enviado.
 - **O que vai para o Claude:** o texto do pedido e, quando a IA precisa usar o computador, imagens da sua tela. Vão pela sua conta do Claude.
-- **WhatsApp:** a ilha lê a notificação do Windows e mostra na tela. Se você clicar nela, o nome da conversa e as últimas mensagens recebidas vão para o Claude sugerir respostas. A ilha não guarda essas mensagens em arquivo.
+- **WhatsApp:** a ilha lê a notificação do Windows e mostra na tela. Se você clicar nela, o nome da conversa e as últimas mensagens recebidas vão para o Claude sugerir respostas. A ilha não guarda essas mensagens nem as fotos em arquivo. A foto é baixada do servidor do WhatsApp, pelo endereço que vem na notificação.
 - **Resumo do dia:** ao clicar nele, a agenda de hoje, as mensagens que a ilha viu nas últimas 24 horas e os e-mails não lidos vão para o Claude.
 - **Texto selecionado:** só é copiado e enviado ao Claude quando você escolhe a ação.
 - **Atalho Ctrl + Windows:** só verifica se as teclas estão apertadas naquele instante. O que você digita não é lido nem guardado.
