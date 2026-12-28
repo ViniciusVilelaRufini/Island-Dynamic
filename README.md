@@ -2,7 +2,9 @@
 
 Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma cápsula preta no topo da tela que se abre com animações quando algo acontece ou quando você clica.
 
-![Sessões do Claude na ilha](docs/imagens/sessoes.png)
+![A ilha em repouso, no topo da tela](docs/imagens/padrao.png)
+
+![A ilha aberta, com hora, volume e botões](docs/imagens/menu.png)
 
 > Projeto pessoal, em português, em fase inicial. Uso **não comercial** (veja [Licenças](#licenças)).
 
@@ -17,6 +19,31 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 - **Teste de rosto:** reconhecimento pela webcam, no estilo Face ID.
 
 Dá para mudar a ilha de lugar: arraste ou use o botão direito.
+
+## Telas
+
+As imagens são da própria ilha, com músicas, nomes e mensagens inventados.
+
+**Música tocando**
+
+![Ilha pequena com a capa da música](docs/imagens/musica_pequena.png)
+![Ilha aberta com a música e os controles](docs/imagens/musica.png)
+
+**Mensagem do WhatsApp**
+
+![Mensagem do WhatsApp na ilha](docs/imagens/whatsapp.png)
+
+**Chamada do Discord**
+
+![Pessoas e botões da chamada do Discord](docs/imagens/discord.png)
+
+**Resposta da IA**
+
+![Resposta da IA na ilha](docs/imagens/voz.png)
+
+**Sessões do Claude Code e Antigravity**
+
+![Sessões do Claude na ilha](docs/imagens/sessoes.png)
 
 ## Instalar
 
