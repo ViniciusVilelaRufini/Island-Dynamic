@@ -5,6 +5,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtCore import QObject, QPoint, Qt, Signal, QEvent, QPointF
 from PySide6.QtTest import QTest
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
 from faceid import desktop
@@ -52,9 +53,23 @@ class FakeIdeas(QObject):
     def wait(self, _): pass
 
 
+class FakeWriter(QObject):
+    done = Signal(bool, str)
+    made = []
+
+    def __init__(self, rules, text):
+        super().__init__()
+        self.rules, self.text = rules, text
+        FakeWriter.made.append(self)
+
+    def start(self): pass
+    def cancel(self): pass
+    def isRunning(self): return False
+
+
 class FakeVoice(QObject):
     level, heard, working, finished_job = Signal(float), Signal(str), Signal(str), Signal(bool, str)
-    ready, finished, timer, saying = Signal(), Signal(), Signal(int), Signal(str)
+    ready, finished, timer, saying, focus = Signal(), Signal(), Signal(int), Signal(str), Signal(int)
     running = cancelled = paused = spoken = False
 
     def __init__(self, text=None):
@@ -71,6 +86,11 @@ class FakeVoice(QObject):
 @pytest.fixture
 def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "POSITION", tmp_path / "posicao.json")
+    monkeypatch.setattr(desktop.temas, "STORE", tmp_path / "tema.txt")
+    for name in ("TOLD", "OFF"):
+        monkeypatch.setattr(desktop.resumo, name, tmp_path / name)
+    monkeypatch.setattr(desktop.plugins, "FOLDER", tmp_path / "plugins")
+    monkeypatch.setattr(desktop.plugins, "ALLOWED", tmp_path / "permitidos.json")
     app = QApplication.instance() or QApplication([])
     calls = []
     volume = FakeVolume()
@@ -80,7 +100,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop.controls, "Volume", lambda: volume)
     monkeypatch.setattr(desktop.controls, "full_screen_app_running", lambda: False)
     workers = []
-    island = desktop.DesktopIsland(lambda: workers.append(FakeWorker()) or workers[-1], FakeVoice, make_ideas=FakeIdeas, make_chat=FakeVoice)
+    island = desktop.DesktopIsland(lambda: workers.append(FakeWorker()) or workers[-1], FakeVoice, make_ideas=FakeIdeas, make_chat=FakeVoice, make_writer=FakeWriter)
     island.show()
     island.calls, island.vol, island.workers = calls, volume, workers
     yield island
@@ -948,3 +968,72 @@ def test_automatic_emails_are_not_shown_to_claude(rig):
     click(rig)
     assert rig.state == desktop.REPLY and not FakeIdeas.made and rig.say_btn.isHidden() and not rig.whats_btn.isHidden()
     rig.grab()
+
+
+def test_focus_keeps_notices_for_later(rig):
+    rig.start_focus(1500)
+    rig.message_came("WA!App", "Ana", "oi")
+    assert rig.state == MUSIC and not rig._queue and rig._timer_on()
+    rig.grab()
+    rig._ends_at = 0
+    rig._tick()
+    assert rig.state == NOTICE and rig._notice.title == "O tempo de foco terminou" and "1 aviso guardado" in rig._notice.text
+    click(rig)
+    assert rig.state == NOTICE and rig._notice.title == "Ana" and not rig._focus
+    rig.start_focus(1500)
+    rig.cancel_timer()
+    assert not rig._focus
+
+
+def test_the_morning_summary_comes_once(rig, monkeypatch):
+    monkeypatch.setattr(desktop.resumo, "idle_seconds", lambda: 1)
+    monkeypatch.setattr(desktop.resumo, "is_time", lambda now, idle: not desktop.resumo.TOLD.exists())
+    rig._good_morning()
+    assert rig.state == NOTICE and rig._notice.title == "Bom dia"
+    FakeWriter.made.clear()
+    click(rig)
+    assert rig.state == desktop.CHAT and len(FakeWriter.made) == 1
+    FakeWriter.made[0].done.emit(True, "Dia livre")
+    assert rig.chat.texts()[-1] == "Dia livre"
+    rig.go(IDLE)
+    rig._good_morning()
+    assert rig.state == IDLE
+
+
+def test_colours_stay_dark(rig):
+    rig._set_theme(QColor("#ffffff"))
+    assert rig._skin.lightnessF() <= 0.21 and desktop.temas.load().name() == rig._skin.name()
+    rig._set_theme(QColor("#000000"))
+    assert rig._skin.name() == "#000000"
+    rig._options(0).deleteLater()
+
+
+def test_a_plugin_runs_only_after_it_is_allowed_and_again_when_it_changes(rig, monkeypatch):
+    asked, answers = [], [desktop.QMessageBox.No, desktop.QMessageBox.Yes, desktop.QMessageBox.No]
+    monkeypatch.setattr(desktop.QMessageBox, "warning", lambda *a: asked.append(1) or answers.pop(0))
+    folder = desktop.plugins.folder()
+    assert {p.name for p in desktop.plugins.found()} == {"Cara ou coroa", "Curiosidade do dia"}
+    path = folder / "meu.py"
+    path.write_text('"""Meu"""\ndef executar(ilha):\n    ilha.avisar("Olá", "teste")\n', encoding="utf-8")
+    get = lambda: next(p for p in desktop.plugins.found() if p.file == "meu.py")
+
+    def run():
+        before = len(rig._writers)
+        rig.run_plugin(get())
+        for job in rig._writers[-1:]:
+            job.wait(3000)
+        QApplication.processEvents()
+    rig._writers = []
+    run()
+    assert asked == [1] and not rig._writers and rig.state == IDLE
+    run()
+    assert rig.state == NOTICE and rig._notice.title == "Olá"
+    rig.go(IDLE)
+    run()
+    assert len(asked) == 2
+    path.write_text('"""Meu"""\ndef executar(ilha):\n    pass\n', encoding="utf-8")
+    rig._writers = []
+    run()
+    assert len(asked) == 3 and not rig._writers
+    path.write_text("def (", encoding="utf-8")
+    assert get().name == "meu (com erro)"

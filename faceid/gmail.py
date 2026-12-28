@@ -265,3 +265,14 @@ class Gmail(QThread):
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
+
+
+def recent(account: tuple[str, str], most: int = 10) -> list[Mail]:
+    """Unread messages of the last day written by somebody. They stay unread."""
+    box = enter(*account)
+    try:
+        ok, found = box.uid("SEARCH", "X-GM-RAW", '"category:primary is:unread newer_than:1d"')
+        mails = [fetch(box, int(n)) for n in (found[0] or b"").split()[-most:]] if ok == "OK" else []
+        return [m for m in mails if m and not m.automatic]
+    finally:
+        box.shutdown()

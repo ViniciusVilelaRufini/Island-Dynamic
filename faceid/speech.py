@@ -15,6 +15,7 @@ from typing import Iterator
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 
+from . import system_controls as controls
 from .voice import HOME
 
 VOICES = ("Dora", "Maria", "Daniel")
@@ -203,6 +204,7 @@ class Speaker(QObject):
             return
         rate = first[0]
         block = rate // 25  # 40 ms
+        controls.name_sound()  # the device may have changed
         with sounddevice.OutputStream(samplerate=rate, channels=1, dtype="int16", blocksize=block) as out:
             while first is not None:
                 sound = first[1]

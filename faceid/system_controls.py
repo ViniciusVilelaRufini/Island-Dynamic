@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import POINTER, byref, c_float, c_int, c_long, c_ulong, c_void_p
+from ctypes import POINTER, byref, c_float, c_int, c_long, c_ulong, c_void_p, c_wchar_p
+from pathlib import Path
 from uuid import UUID
 
 PREVIOUS, NEXT, PLAY_PAUSE = 0xB1, 0xB0, 0xB3  # virtual keys of a media keyboard
@@ -45,6 +46,29 @@ def _release(obj: c_void_p) -> None:
     if obj:
         table = ctypes.cast(obj, POINTER(POINTER(c_void_p))).contents
         ctypes.WINFUNCTYPE(c_ulong, c_void_p)(table[2])(obj)
+
+
+def name_sound(name: str = "Ilha", icon: Path = Path(__file__).with_name("ilha.ico")) -> bool:
+    """What Windows shows beside this program's own volume, instead of Python's name and icon. Each output device has its own."""
+    ctypes.windll.ole32.CoInitialize(None)
+    enumerator, device, manager, session = c_void_p(), c_void_p(), c_void_p(), c_void_p()
+    create = ctypes.windll.ole32.CoCreateInstance
+    create.restype = ctypes.HRESULT
+    try:
+        create(_guid("bcde0395-e52f-467c-8e3d-c4579291692e"), None, 23,
+               _guid("a95664d2-9614-4f35-a746-de8db63617e6"), byref(enumerator))
+        _call(enumerator, 4, (c_int, c_int, c_void_p), 0, 1, byref(device))
+        _call(device, 3, (c_void_p, c_ulong, c_void_p, c_void_p),
+              _guid("bfa971f1-4d5e-40bb-935e-967039bfbee4"), 23, None, byref(manager))
+        _call(manager, 3, (c_void_p, c_ulong, c_void_p), None, 0, byref(session))
+        _call(session, 5, (c_wchar_p, c_void_p), name, None)
+        _call(session, 7, (c_wchar_p, c_void_p), str(icon), None)
+        return True
+    except OSError:
+        return False  # no sound device
+    finally:
+        for thing in (session, manager, device, enumerator):
+            _release(thing)
 
 
 class Volume:

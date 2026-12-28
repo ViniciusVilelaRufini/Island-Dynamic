@@ -6,6 +6,7 @@ Click to open the menu or, after an answer, to speak again; right-click to close
 """
 from __future__ import annotations
 
+import ctypes
 import faulthandler
 import json
 import logging
@@ -17,13 +18,14 @@ import threading
 import time
 import winsound
 from dataclasses import dataclass
+from pathlib import Path
 from datetime import datetime
 from typing import Callable
 
 from PySide6.QtCore import (QLockFile, QPointF, QPropertyAnimation, QRect, QRectF, Qt, QTimer,
                             QEasingCurve, QPoint, QVariantAnimation)
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
-from PySide6.QtWidgets import (QApplication, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog, QLineEdit, QMenu,
+from PySide6.QtGui import QColor, QIcon, QFont, QFontMetrics, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtWidgets import (QApplication, QGraphicsOpacityEffect, QColorDialog, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox,
                                QPushButton, QSlider, QWidget)
 
 from face_hello import config
@@ -31,7 +33,7 @@ from face_hello import config
 from . import system_controls as controls
 from .demo import Worker
 from .island import FAILED, IDLE, SCANNING, SUCCESS, Island
-from . import agenda, gmail, icons, speech, voice
+from . import agenda, gmail, icons, plugins, resumo, speech, temas, texto, voice
 from .antigravity import APP as ANTIGRAVITY, Antigravity, Dictation
 from .atalho import Shortcut
 from .contas import Accounts
@@ -72,7 +74,7 @@ _SCAN = (208.0, 204.0, 46.0)
 _ANSWER_MARGIN = 84
 _LINE, _LINES = 42.0, 3  # each session in the panel, and how many are seen at once
 _SIZES = {IDLE: (116.0, 30.0, 15.0), MENU: _PANEL, MUSIC: (196.0, 34.0, 17.0), TRACK: (344.0, 84.0, 30.0),
-          NOTICE: (344.0, 84.0, 30.0), TIMER: (520.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
+          NOTICE: (344.0, 84.0, 30.0), TIMER: (590.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
           WORKING: (460.0, 104.0, 36.0), BUSY: (268.0, 38.0, 19.0)}
 _HOVER = {IDLE: (132.0, 34.0, 17.0), MUSIC: (212.0, 38.0, 19.0)}
 # The cover travels between these places: from left, top, width, height, corner, opacity.
@@ -159,7 +161,7 @@ def _ramp(t: float, start: float, length: float) -> float:
 
 
 class DesktopIsland(Island):
-    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer):
+    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer):
         super().__init__()
         # Before the window flags: Windows reads this only when the window is created.
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -188,6 +190,12 @@ class DesktopIsland(Island):
         self._accent, self._dance = QColor("#f5f5f7"), 0.0
         self._notice: Notice | None = None
         self._queue: list[Notice] = []
+        self._skin = temas.load()
+        self._focus, self._held = False, []  # notices kept for after the focus time
+        self._recent: list[tuple[float, str, str]] = []  # messages of the last day, for the summary
+        self._writers: list = []
+        self._morning = QTimer(self, interval=60000, timeout=self._good_morning)
+        self._morning.start()
         self._letter: Letter | None = None
         self._latest: Letter | None = None
         self._letters: dict[str, list[str]] = {}  # the latest messages of each conversation
@@ -242,6 +250,7 @@ class DesktopIsland(Island):
         self._first = 0  # the first line shown, when there are more than fit
         self._load_logo()
         self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail) if x]
+        self._make_writer = make_writer
         self._mail, self._make_answer, self._answers = mail, make_answer, []
         if mail:
             mail.arrived.connect(self.mail_came)
@@ -299,6 +308,7 @@ class DesktopIsland(Island):
         self.timer_page.setStyleSheet(_STYLE)
         chips = [touch(str(m), f"Timer de {m} minutos", lambda _=False, m=m: self.start_timer(m * 60), "pill", size=15)
                  for m in (1, 5, 10, 25, 60)]
+        chips.append(touch("Foco", "25 minutos sem avisos", lambda: self.start_focus(25 * 60), "pill", size=14))
         self.pause_btn = touch("Pausar", "Pausar ou continuar o timer", self.pause_timer, "pill", size=14)
         self.cancel_btn = touch("Cancelar", "Cancelar o timer", self.cancel_timer, "pill", size=14)
         self._timer_rows = []
@@ -595,7 +605,7 @@ class DesktopIsland(Island):
         ring = QColor(_ORANGE if self._claude_state() == "waiting" else _BLUE)
         ring.setAlphaF(0.55 + 0.45 * math.sin(time.monotonic() * 3.5))
         p.setPen(QPen(_GREEN, 2.2) if talking else QPen(ring, 2.2) if name == "agent" else QPen(QColor(255, 255, 255, 90), 1.2))
-        p.setBrush(QColor("#f5f5f7") if bright and name == "chat" else QColor(Qt.black))
+        p.setBrush(QColor("#f5f5f7") if bright and name == "chat" else self._skin)
         p.drawEllipse(centre, size / 2, size / 2)
         logo = icons.of_app({"call": DISCORD, "agent": ANTIGRAVITY if self._agent_works() else CLAUDE}[name]) if name != "chat" else None
         if logo:
@@ -609,7 +619,7 @@ class DesktopIsland(Island):
         p.restore()
 
     def _paint_muted(self, p: QPainter, centre: QPointF, radius: float) -> None:
-        p.setPen(QPen(Qt.black, 1.5))
+        p.setPen(QPen(self._skin, 1.5))
         p.setBrush(_RED)
         p.drawEllipse(centre, radius, radius)
         self._symbol(p, QRectF(centre.x() - radius, centre.y() - radius, radius * 2, radius * 2), _ICONS["mic_off"],
@@ -813,6 +823,10 @@ class DesktopIsland(Island):
         p.setFont(self._font(36 if on else 17, QFont.DemiBold))
         p.drawText(area if on else area.adjusted(0, 0, 0, -20), Qt.AlignVCenter | Qt.AlignLeft,
                    clock(self._remaining()) if on else "Timer")
+        if on and self._focus:
+            p.setPen(QColor(245, 245, 247, 160))
+            p.setFont(self._font(12))
+            p.drawText(area.adjusted(0, 50, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, "Modo foco")
         if not on:
             p.setPen(QColor(245, 245, 247, 160))
             p.setFont(self._font(12))
@@ -941,7 +955,10 @@ class DesktopIsland(Island):
             winsound.PlaySound("SystemExclamation", winsound.SND_ALIAS | winsound.SND_ASYNC)
             if self.state == TIMER:
                 self.go(IDLE)
-            self.notify(Notice("Tempo esgotado", "O timer terminou", symbol=_ICONS["timer"], color=_ORANGE, seconds=20))
+            if self._focus:
+                self._end_focus("O tempo de foco terminou")
+            else:
+                self.notify(Notice("Tempo esgotado", "O timer terminou", symbol=_ICONS["timer"], color=_ORANGE, seconds=20))
             self._refresh()
         self._tell_events()
         if not self._timer_on() and not self._events:
@@ -949,14 +966,18 @@ class DesktopIsland(Island):
         self.update()
 
     # ---- notices ----
-    def notify(self, notice: Notice) -> None:
+    def notify(self, notice: Notice, can_wait: bool = False) -> None:
+        if can_wait and self._focus:
+            self._held = self._held[-29:] + [notice]
+            return
         self._queue = self._queue[-4:] + [notice]
         if self.state in RESTING:
             self.go(IDLE)
 
     def message_came(self, app: str, who: str, text: str) -> None:
         self.notify(Notice(who, text, icons.of_app(app), "\ue8bd", QColor("#30d158"),
-                           action=lambda: self.open_letter(Letter(app, who, text))))
+                           action=lambda: self.open_letter(Letter(app, who, text))), can_wait=True)
+        self._recent = [m for m in self._recent[-39:] if m[0] > time.time() - 86400] + [(time.time(), who, text)]
         self._letters[who] = (self._letters.pop(who, []) + [text])[-6:]
         self._latest = Letter(app, who, text)
         while len(self._letters) > 20:
@@ -994,6 +1015,7 @@ class DesktopIsland(Island):
         job.working.connect(self._chat_works)
         job.saying.connect(self._chat_says)
         job.timer.connect(self.start_timer)
+        job.focus.connect(self.start_focus)
         job.finished_job.connect(self._chat_answered)
         job.finished.connect(self._voice_gone)
         job.start()
@@ -1024,7 +1046,7 @@ class DesktopIsland(Island):
         letter = Letter("", mail.who, " · ".join(t for t in (mail.subject, mail.text) if t), mail=mail)
         if not mail.automatic:
             self._latest = letter
-        self.notify(Notice(mail.who, mail.subject, None, _ICONS["mail"], _MAIL, action=lambda: self.open_letter(letter)))
+        self.notify(Notice(mail.who, mail.subject, None, _ICONS["mail"], _MAIL, action=lambda: self.open_letter(letter)), can_wait=True)
 
     def ask_gmail(self) -> None:
         if self._mail is None:
@@ -1225,7 +1247,7 @@ class DesktopIsland(Island):
     def download_done(self, path: str) -> None:
         self.notify(Notice(os.path.basename(path), "Download concluído. Clique para ver na pasta", icons.of_file(path),
                            _ICONS["download"], _BLUE,
-                           action=lambda: subprocess.Popen(f'explorer /select,"{path}"')))  # shows it, never runs it
+                           action=lambda: subprocess.Popen(f'explorer /select,"{path}"')), can_wait=True)  # shows it, never runs it
 
     # ---- Discord ----
     def call_changed(self, call: Call | None) -> None:
@@ -1439,7 +1461,7 @@ class DesktopIsland(Island):
 
     def _claude_notice(self, title: str, session: Session) -> None:
         self.notify(Notice(title, session.title or session.project, icons.of_app(CLAUDE), _ICONS["chat"], _ORANGE,
-                           self._open_editor, seconds=9))
+                           self._open_editor, seconds=9), can_wait=True)
 
     def claude_done(self, session: Session) -> None:
         self._claude_notice("O Claude Code terminou", session)
@@ -1618,7 +1640,107 @@ class DesktopIsland(Island):
             p.drawRoundedRect(QRectF(w / 2 - 20, top + 6 + tall * self._first / len(lines), 3, tall * _LINES / len(lines)), 1.5, 1.5)
 
     # ---- timer ----
+    # ---- focus ----
+    def start_focus(self, seconds: int = 1500) -> None:
+        """A timer during which the island keeps the notices for later. Appointments still come."""
+        if not seconds:
+            if self._focus:
+                self._ends_at = self._timer_left = None
+                self._end_focus("Modo foco encerrado")
+                self._refresh()
+            return
+        held = self._held
+        self.start_timer(seconds)
+        self._focus, self._held = True, held
+
+    def _end_focus(self, title: str) -> None:
+        self._focus = False
+        held, self._held = self._held, []
+        count = len(held)
+
+        def show() -> None:
+            self._queue += held[-10:]
+            self.go(IDLE)
+        text = "Nenhum aviso chegou" if not count else f"{count} aviso{'s' if count > 1 else ''} guardado{'s' if count > 1 else ''}. Clique para ver"
+        self.notify(Notice(title, text, symbol=_ICONS["timer"], color=_ORANGE, action=show if held else None, seconds=20))
+
+    # ---- texts and the day, written by Claude ----
+    def _write_in_chat(self, title: str, rules: str, text) -> None:
+        self.chat.add(title, True)
+        balloon = self.chat.add("Pensando…", False)
+        job = self._make_writer(rules, text)
+
+        def done(ok: bool, answer: str) -> None:
+            self.chat.write(balloon, answer)
+            if self.state != CHAT:
+                self.notify(Notice(title, answer, None, _ICONS["chat"], _BLUE, action=self.open_chat))
+        job.done.connect(done)
+        self._writers = [w for w in self._writers if w.isRunning()] + [job]
+        job.start()
+        self.open_chat()
+
+    def use_text(self, action: str, window: int) -> None:
+        """window: the program the person was using when the menu opened."""
+        if window and controls.window_in_front() != window:
+            controls.bring_back(window)
+        self._selection = texto.Selection(window)
+
+        def taken(text: str) -> None:
+            if not text:
+                self.notify(Notice("Nenhum texto selecionado", "Selecione o texto, ou copie com Ctrl + C, e tente de novo",
+                                   symbol=_ICONS["write"], color=_ORANGE))
+                return
+            short = " ".join(text.split())
+            self._write_in_chat(f"{action}: “{short[:90]}{'…' if len(short) > 90 else ''}”", texto.ACTIONS[action], text)
+        self._selection.taken.connect(taken)
+
+    def day_summary(self) -> None:
+        resumo.told(datetime.now().date())
+        now = datetime.now().astimezone()
+        events = [e for e in self._events if e.start >= now]
+        messages = [(who, text) for when, who, text in self._recent if when > time.time() - 86400]
+        self._write_in_chat("Resumo do dia", texto.DAY, lambda: resumo.gather(events, messages))
+
+    def _good_morning(self) -> None:
+        now = datetime.now()
+        if self.state in RESTING and not self._focus and resumo.is_time(now, resumo.idle_seconds()):
+            resumo.told(now.date())
+            self.notify(Notice("Bom dia", "Clique para ver o resumo do dia", symbol=_ICONS["calendar"], color=_ORANGE,
+                               action=self.day_summary, seconds=15))
+
+    # ---- colour ----
+    def _set_theme(self, color: QColor) -> None:
+        self._skin = temas.save(color)
+        self.update()
+
+    def _pick_theme(self) -> None:
+        color = QColorDialog.getColor(self._skin, None, "Cor da ilha")
+        if color.isValid():
+            self._set_theme(color)
+
+    # ---- plugins ----
+    def run_plugin(self, plugin: plugins.Plugin) -> None:
+        if not plugin.allowed:
+            answer = QMessageBox.warning(
+                None, "Permitir este plugin?",
+                f"“{plugin.name}” ({plugin.file}) é um programa feito por outra pessoa ou por você.\n\n"
+                "Ele pode fazer tudo o que você faz neste PC, como ler e apagar arquivos. Permita só se confia em quem fez.\n"
+                "Se o arquivo mudar, a ilha pergunta de novo.", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer != QMessageBox.Yes:
+                return
+            plugins.allow(plugin)
+        job = plugins.Running(plugin)
+        note = lambda title, text: self.notify(Notice(title, text, symbol=_ICONS["open"], color=_BLUE))
+        job.notice.connect(note)
+        job.failed.connect(lambda why: note(f"{plugin.name} parou", why))
+        job.speak.connect(lambda text: self._speaker and self._speaker.say(text))
+        job.show.connect(lambda text: (self.chat.add(text, False), self.open_chat()))
+        self._writers = [w for w in self._writers if w.isRunning()] + [job]
+        job.start()
+
     def start_timer(self, seconds: int) -> None:
+        if self._focus:
+            self._end_focus("Modo foco encerrado")
         self._ends_at, self._timer_left = time.time() + seconds, None
         self._second.start()
         if self.state in PAGES:
@@ -1636,6 +1758,8 @@ class DesktopIsland(Island):
 
     def cancel_timer(self) -> None:
         self._ends_at = self._timer_left = None
+        if self._focus:
+            self._end_focus("Modo foco encerrado")
         self._show_timer_buttons()
         self.go(IDLE)
 
@@ -1719,7 +1843,7 @@ class DesktopIsland(Island):
         capsule = QPainterPath()
         capsule.addRoundedRect(QRectF(-w / 2, 0, w, h), min(r, h / 2), min(r, h / 2))
         p.setPen(QPen(QColor(255, 255, 255, 90), 1.2))  # or it vanishes over dark title bars
-        p.setBrush(Qt.black)
+        p.setBrush(self._skin)
         p.drawPath(capsule)
         p.setClipPath(capsule)
         self._paint_glow(p, now, w, h)
@@ -1897,25 +2021,7 @@ class DesktopIsland(Island):
                 self._drop(event.position())
                 return
         if event.button() == Qt.RightButton:
-            menu = QMenu(self)
-            now = speech.chosen()
-            voices = menu.addMenu("Voz da ilha")
-            for name in (*speech.VOICES, None):
-                item = voices.addAction(name or "Sem voz", lambda name=name: self._choose_voice(name))
-                item.setCheckable(True)
-                item.setChecked(name == now)
-            places = menu.addMenu("Posição")
-            for name, x, y in _PLACES:
-                places.addAction(name, lambda x=x, y=y: self.move_to(x, y))
-            keys = menu.addAction("Falar com Ctrl + Windows")
-            keys.setCheckable(True)
-            keys.setChecked(not NO_SHORTCUT.exists())
-            keys.toggled.connect(self.use_shortcut)
-            if self._latest:
-                menu.addAction("Responder a última mensagem", lambda: self.open_letter(self._latest))
-            menu.addAction("Conectar contas", self.show_accounts)
-            menu.addAction("Testar o rosto", self.test_face)
-            menu.addAction("Fechar a ilha", QApplication.quit)
+            menu = self._options(controls.window_in_front())
             menu.exec(event.globalPosition().toPoint())
         elif event.button() == Qt.LeftButton:
             if name := self._is_dot(event.position()):
@@ -1937,6 +2043,56 @@ class DesktopIsland(Island):
             elif self.state in VOICE:
                 away = event.position() - QPointF(self.width() / 2, TOP) - self._close_at()
                 self._voice_clicked(close=abs(away.x()) < 18 and abs(away.y()) < 18)
+
+    def _options(self, window: int) -> QMenu:
+        """window: the program in use, whose selected text can be taken."""
+        menu = QMenu(self)
+        selected = menu.addMenu("Texto selecionado")
+        for action in texto.ACTIONS:
+            selected.addAction(action, lambda action=action: self.use_text(action, window))
+        menu.addAction("Resumo do dia", self.day_summary)
+        focus = menu.addMenu("Modo foco")
+        for minutes in (25, 50, 90):
+            focus.addAction(f"{minutes} minutos", lambda m=minutes: self.start_focus(m * 60))
+        if self._focus:
+            focus.addAction("Encerrar", lambda: self.start_focus(0))
+        if self._latest:
+            menu.addAction("Responder a última mensagem", lambda: self.open_letter(self._latest))
+        mine = menu.addMenu("Plugins")
+
+        def fill() -> None:
+            mine.clear()
+            for plugin in plugins.found():
+                mine.addAction(plugin.name, lambda plugin=plugin: self.run_plugin(plugin))
+            mine.addSeparator()
+            mine.addAction("Abrir a pasta de plugins", lambda: os.startfile(plugins.folder()))
+        mine.aboutToShow.connect(fill)
+        menu.addSeparator()
+        colors = menu.addMenu("Cor da ilha")
+        for name, color in temas.THEMES.items():
+            item = colors.addAction(name, lambda color=color: self._set_theme(QColor(color)))
+            item.setCheckable(True)
+            item.setChecked(temas.readable(QColor(color)).name() == self._skin.name())
+        colors.addAction("Escolher…", self._pick_theme)
+        voices = menu.addMenu("Voz da ilha")
+        for name in (*speech.VOICES, None):
+            item = voices.addAction(name or "Sem voz", lambda name=name: self._choose_voice(name))
+            item.setCheckable(True)
+            item.setChecked(name == speech.chosen())
+        places = menu.addMenu("Posição")
+        for name, x, y in _PLACES:
+            places.addAction(name, lambda x=x, y=y: self.move_to(x, y))
+        for name, off, change in (("Falar com Ctrl + Windows", NO_SHORTCUT, self.use_shortcut),
+                                  ("Bom dia com o resumo", resumo.OFF, lambda on: resumo.OFF.unlink(missing_ok=True) if on else resumo.OFF.touch())):
+            item = menu.addAction(name)
+            item.setCheckable(True)
+            item.setChecked(not off.exists())
+            item.toggled.connect(change)
+        menu.addSeparator()
+        menu.addAction("Conectar contas", self.show_accounts)
+        menu.addAction("Testar o rosto", self.test_face)
+        menu.addAction("Fechar a ilha", QApplication.quit)
+        return menu
 
     def shortcut(self) -> None:
         """Ctrl + Windows: talk; again: that is all, or listen to something else."""
@@ -2052,6 +2208,7 @@ class DesktopIsland(Island):
         self._voice.working.connect(self._say)
         self._voice.saying.connect(self._read_early)
         self._voice.timer.connect(self.start_timer)
+        self._voice.focus.connect(self.start_focus)
         self._voice.finished_job.connect(answered)
         self._voice.finished.connect(self._voice_gone)
         self.go(WORKING if given else LISTENING)
@@ -2183,6 +2340,9 @@ class DesktopIsland(Island):
         if self._job and self._job.isRunning():
             self._job.cancel()
             self._job.wait(3000)
+        for job in self._writers:
+            if hasattr(job, "cancel"):
+                job.cancel()
         for job in self._answers:
             job.wait(5000)  # an answer on its way
         for ideas in self._ideas:
@@ -2218,6 +2378,9 @@ def main() -> None:
     app.setQuitOnLastWindowClosed(False)
     island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(), mail=gmail.Gmail(),
                            agent=Antigravity() if Antigravity.installed() else None)
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Ilha.Digital")  # not grouped with other Python programs
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("ilha.ico"))))
+    controls.name_sound()
     faulthandler.enable()  # a crash leaves its reason in the log
     SHOW.unlink(missing_ok=True)
     called = QTimer(island, interval=700, timeout=island._look_for_call)

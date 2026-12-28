@@ -174,6 +174,24 @@ def timer_request(text: str) -> int | None:
     return total if 0 < total <= 86400 else None
 
 
+def focus_request(text: str) -> int | None:
+    """Seconds of focus, 25 minutes if not said; 0 to stop."""
+    said = re.sub(r"[^\w ]", "", _plain(text))
+    if re.match(r"(por favor |ilha )*(pare|para|parar|encerre|encerra|desligue|desliga|desative|desativa|saia|sai|sair|termine) "
+                r"(o |do |de )?(modo )?(de )?foco$", said):
+        return 0
+    m = re.match(r"(por favor |ilha )*((coloque|coloca|inicie|inicia|comece|comeca|ligue|liga|ative|ativa|entre|entra) )?"
+                 r"(o |no |em |um )?(modo )?(de )?foco\b(.*)$", said)
+    if not m:
+        return None
+    rest = m.group(m.lastindex).strip()
+    total = sum((int(n) if n.isdigit() else _NUMBERS[n]) * _UNITS[u] for n, u in
+                re.findall(rf"\b(\d+|{'|'.join(_NUMBERS)}) (hora|minuto)s?\b", rest)) + (1800 if "meia hora" in rest else 0)
+    if rest and not total:
+        return None  # "foco" was about something else
+    return min(total or 1500, 4 * 3600)
+
+
 _VERBS = r"(?:pesquise|pesquisa|pesquisar|procure|procura|procurar|busque|busca|buscar)"
 _POLITE = r"(?:por favor,? |ilha,? |ei,? )*"
 _SITES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com", "gmail": "https://mail.google.com",
@@ -334,6 +352,7 @@ class Aloud:
 class VoiceJob(QThread):
     ready, level = Signal(), Signal(float)
     heard, working, timer = Signal(str), Signal(str), Signal(int)
+    focus = Signal(int)  # seconds, or 0 to stop
     saying = Signal(str)  # the answer, sentence by sentence, before finished_job
     finished_job = Signal(bool, str)
     _last = (None, 0.0)  # Claude's conversation and when it was last used
@@ -406,6 +425,9 @@ class VoiceJob(QThread):
         if seconds := timer_request(text):
             self.timer.emit(seconds)
             return "Timer iniciado"
+        if (seconds := focus_request(text)) is not None:
+            self.focus.emit(seconds)
+            return "Modo foco iniciado" if seconds else "Modo foco encerrado"
         if simple := simple_request(text):
             try:
                 os.startfile(simple[0])

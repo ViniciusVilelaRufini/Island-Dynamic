@@ -220,6 +220,7 @@ def test_text_from_a_pause_is_used_only_if_nothing_else_was_said(job, monkeypatc
             job._pause(end, audio)
     feed(quiet, 5), feed(loud, 20), feed(quiet, 15)  # a pause in the middle
     assert job._early
+    job._listener.join(5)
     feed(loud, 20)
     assert job._early is None
     assert feed(quiet, 60)

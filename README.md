@@ -17,6 +17,10 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 - **Gmail:** avisa quando chega e-mail na aba Principal e deixa responder dali.
 - **Discord:** quem está na chamada, mudo, ensurdecer e sair.
 - **Claude Code e Antigravity:** cada sessão aberta, o que ela está fazendo agora, os últimos passos e os agentes trabalhando. Clique em uma sessão para ver os detalhes.
+- **Resumo do dia:** de manhã, um aviso com os compromissos, as mensagens e os e-mails que pedem atenção.
+- **Modo foco:** um timer em que os avisos da ilha ficam guardados para depois. Os do próprio Windows continuam.
+- **Texto selecionado:** traduz, resume ou explica o texto marcado em outro programa.
+- **Cores e plugins:** mude a cor da ilha e crie as suas próprias funções.
 - **Também:** timer, downloads, próximo compromisso, volume e bloqueio da tela.
 - **Teste de rosto:** reconhecimento pela webcam, no estilo Face ID.
 
@@ -57,6 +61,11 @@ Para sugerir, a ilha manda ao Claude, pela sua conta, o nome da conversa e as ú
 
 ![Resposta da IA na ilha](docs/imagens/voz.png)
 
+**Resumo do dia e cores**
+
+![Resumo do dia no chat](docs/imagens/resumo.png)
+![Ilha na cor vinho](docs/imagens/cores.png)
+
 **Sessões do Claude Code e Antigravity**
 
 ![Sessões do Claude na ilha](docs/imagens/sessoes.png)
@@ -87,6 +96,30 @@ A janela abre na primeira vez. Depois, use o botão direito na ilha → **Conect
 
 O Antigravity e as sessões do Claude Code aparecem sozinhos, se estiverem no PC.
 
+## Criar um plugin
+
+Um plugin é um arquivo Python pequeno. Clique com o botão direito na ilha → **Plugins** → **Abrir a pasta de plugins** e crie, por exemplo, `ola.py`:
+
+```python
+"""Dizer olá"""
+
+
+def executar(ilha):
+    ilha.avisar("Olá!", "Meu primeiro plugin")
+```
+
+A primeira linha é o nome que aparece no menu. O plugin pode usar:
+
+| Função | O que faz |
+|---|---|
+| `ilha.avisar(titulo, texto)` | mostra um aviso |
+| `ilha.mostrar(texto)` | escreve no chat |
+| `ilha.falar(texto)` | fala em voz alta |
+| `ilha.perguntar(texto)` | pergunta ao Claude e devolve a resposta |
+| `ilha.abrir(endereco)` | abre uma página no navegador |
+
+**Cuidado:** um plugin pode fazer tudo o que você faz no PC, como ler e apagar arquivos. Só permita os de quem você confia. A ilha pede permissão na primeira vez e sempre que o arquivo mudar. A pasta de plugins é apagada quando você remove a ilha.
+
 ## Privacidade
 
 - **Senhas:** a sua senha normal nunca passa pela ilha. O login acontece no próprio serviço.
@@ -95,6 +128,8 @@ O Antigravity e as sessões do Claude Code aparecem sozinhos, se estiverem no PC
 - **Voz:** vira texto no seu PC. O áudio não é gravado nem enviado.
 - **O que vai para o Claude:** o texto do pedido e, quando a IA precisa usar o computador, imagens da sua tela. Vão pela sua conta do Claude.
 - **WhatsApp:** a ilha lê a notificação do Windows e mostra na tela. Se você clicar nela, o nome da conversa e as últimas mensagens recebidas vão para o Claude sugerir respostas. A ilha não guarda essas mensagens em arquivo.
+- **Resumo do dia:** ao clicar nele, a agenda de hoje, as mensagens que a ilha viu nas últimas 24 horas e os e-mails não lidos vão para o Claude.
+- **Texto selecionado:** só é copiado e enviado ao Claude quando você escolhe a ação.
 - **Atalho Ctrl + Windows:** só verifica se as teclas estão apertadas naquele instante. O que você digita não é lido nem guardado.
 
 A IA pode errar. Quando ela usa o computador, o [DeskDive](https://github.com/lymvista/DeskDive) pede confirmação em ações delicadas e para se você mexer no mouse. Não use para compras, senhas ou dados de banco.
