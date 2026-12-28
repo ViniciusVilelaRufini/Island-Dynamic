@@ -31,7 +31,7 @@ from face_hello import config
 from . import system_controls as controls
 from .demo import Worker
 from .island import FAILED, IDLE, SCANNING, SUCCESS, Island
-from . import agenda, icons, speech, voice
+from . import agenda, gmail, icons, speech, voice
 from .antigravity import APP as ANTIGRAVITY, Antigravity, Dictation
 from .atalho import Shortcut
 from .contas import Accounts
@@ -83,7 +83,7 @@ _VIDEO = {MUSIC: (7.0, 6.0, 36.0, 22.0, 6.0, 100.0), TRACK: (14.0, 14.0, 96.0, 5
 # And the sound bars between these: from right, middle, scale, opacity.
 _BARS = {MUSIC: (21.0, 17.0, 100.0, 100.0), TRACK: (36.0, 42.0, 170.0, 100.0), MENU: (38.0, 38.0, 150.0, 100.0)}
 # Segoe Fluent Icons (Windows 11), then the older set with the same codes.
-_ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a", "send": "\ue724", "back": "\ue72b", "close": "\ue711",
+_ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a", "send": "\ue724", "back": "\ue72b", "close": "\ue711", "mail": "\ue715",
           "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "volume": "\ue767", "muted": "\ue74f"}
 _STYLE = """
 QSlider::groove:horizontal{height:6px;border-radius:3px;background:rgba(255,255,255,46)}
@@ -100,6 +100,7 @@ _MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", 
            "novembro", "dezembro")
 _GREEN, _RED = QColor("#23a55a"), QColor("#f23f43")  # Discord's own
 _ORANGE, _BLUE, _RED_SOFT = QColor("#ff9f0a"), QColor("#64b5ff"), QColor("#ff6961")
+_MAIL = QColor("#ff7b72")
 
 
 @dataclass
@@ -110,6 +111,7 @@ class Letter:
     text: str
     ideas: list | None = None  # None while Claude thinks
     draft: str = ""  # shown for the person to confirm
+    mail: gmail.Mail | None = None  # when it is an e-mail
 
 
 @dataclass
@@ -157,7 +159,7 @@ def _ramp(t: float, start: float, length: float) -> float:
 
 
 class DesktopIsland(Island):
-    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob):
+    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer):
         super().__init__()
         # Before the window flags: Windows reads this only when the window is created.
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -239,7 +241,11 @@ class DesktopIsland(Island):
         self._looking: str | None = None  # the Claude session opened in the panel
         self._first = 0  # the first line shown, when there are more than fit
         self._load_logo()
-        self._sources = [x for x in (media, downloads, calendar, discord, agent, claude) if x]
+        self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail) if x]
+        self._mail, self._make_answer, self._answers = mail, make_answer, []
+        if mail:
+            mail.arrived.connect(self.mail_came)
+            mail.connected.connect(self._mail_answered)
         if claude:
             claude.changed.connect(self.claude_changed)
             claude.done.connect(self.claude_done)
@@ -342,7 +348,7 @@ class DesktopIsland(Island):
             self._idea_btns.append(idea)
         self.say_btn = touch(_ICONS["talk"], "Falar a resposta", self._dictate_reply, "round", "Falar")
         self.type_btn = touch(_ICONS["write"], "Escrever a resposta", lambda: self._type_reply(), "round", "Escrever")
-        self.whats_btn = touch(_ICONS["open"], "Abrir o WhatsApp", self._open_letter, "round", "Abrir")
+        self.whats_btn = touch(_ICONS["open"], "Abrir a mensagem no aplicativo ou site", self._open_letter, "round", "Abrir")
         self.send_btn = touch(_ICONS["send"], "Enviar esta resposta", self._send_reply, "round", "Enviar")
         self.send_btn.fill = QColor("#1f9d55")
         self.change_btn = touch(_ICONS["write"], "Mudar o texto", lambda: self._type_reply(self._letter.draft), "round", "Mudar")
@@ -1013,6 +1019,68 @@ class DesktopIsland(Island):
         elif self.state != CHAT:
             self.notify(Notice("A ilha respondeu", text, None, _ICONS["chat"], _BLUE, action=self.open_chat))
 
+    # ---- Gmail ----
+    def mail_came(self, mail: gmail.Mail) -> None:
+        letter = Letter("", mail.who, " · ".join(t for t in (mail.subject, mail.text) if t), mail=mail)
+        if not mail.automatic:
+            self._latest = letter
+        self.notify(Notice(mail.who, mail.subject, None, _ICONS["mail"], _MAIL, action=lambda: self.open_letter(letter)))
+
+    def ask_gmail(self) -> None:
+        if self._mail is None:
+            return
+        address, ok = QInputDialog.getText(
+            None, "Conectar o Gmail",
+            "Seu endereço do Gmail:" + ("\n(para desconectar, deixe vazio e confirme)" if self._mail.known() else ""),
+            QLineEdit.Normal, "", Qt.WindowStaysOnTopHint)
+        if not ok:
+            return
+        if not address.strip():
+            if self._mail.known():
+                self._mail.disconnect_account()
+                self._mail_answered(True, "Gmail desconectado")
+            return
+        os.startfile(gmail.PASSWORDS)
+        password, ok = QInputDialog.getText(
+            None, "Conectar o Gmail",
+            "Abri no navegador a página de senhas de app do Google. Lá:\n\n"
+            "1. Entre na sua conta, dê o nome Ilha e clique em Criar.\n"
+            "2. Copie as 16 letras que aparecem e cole aqui.\n\n"
+            "Se a página disser que não está disponível, ligue antes a verificação em duas etapas.\n"
+            "Não use a sua senha normal. A senha de app dá acesso aos seus e-mails: ela fica criptografada\n"
+            "neste PC, e você pode apagá-la nessa mesma página quando quiser.",
+            QLineEdit.Password, "", Qt.WindowStaysOnTopHint)
+        if not ok or not password.strip():
+            return
+        try:
+            self._mail.connect_with(address, password)
+        except gmail.GmailError as e:
+            self._mail_answered(False, str(e))
+
+    def _mail_answered(self, ok: bool, text: str) -> None:
+        self.notify(Notice(text if ok else "Gmail", "" if ok else text, None, _ICONS["mail"], _MAIL if ok else _ORANGE,
+                           action=None if ok else self.ask_gmail))
+        if self._accounts:
+            self._accounts.check()
+
+    def _send_mail(self, letter: Letter) -> None:
+        job = self._make_answer(letter.mail, letter.draft)
+
+        def done(ok: bool, text: str) -> None:
+            if ok:
+                letter.draft = ""
+                self.notify(Notice("E-mail enviado", f"Para {letter.who}", None, _ICONS["mail"], _MAIL))
+            else:  # the text is still there
+                self.notify(Notice("E-mail não confirmado", text, None, _ICONS["mail"], _ORANGE, action=lambda: self._reopen(letter)))
+        job.done.connect(done)
+        self._answers = [a for a in self._answers if a.isRunning()] + [job]
+        job.start()
+        self.go(IDLE)
+
+    def _reopen(self, letter: Letter) -> None:
+        self._letter = letter
+        self._show_letter()
+
     # ---- answering a message ----
     def open_letter(self, letter: Letter) -> None:
         """Only now does Claude see the message, to suggest answers."""
@@ -1020,7 +1088,12 @@ class DesktopIsland(Island):
             old.cancel()
         self._ideas = [i for i in self._ideas if i.isRunning()]
         self._letter = letter
-        ideas = self._make_ideas(letter.who, self._letters.get(letter.who, [letter.text]))
+        if letter.mail and letter.mail.automatic:  # also keeps codes and bills away from Claude
+            letter.ideas = []
+            self._show_letter()
+            return
+        ideas = (self._make_ideas(letter.who, [letter.text], True) if letter.mail else
+                 self._make_ideas(letter.who, self._letters.get(letter.who, [letter.text])))
         ideas.found.connect(lambda texts: self._ideas_came(letter, texts))
         self._ideas.append(ideas)
         ideas.start()
@@ -1040,7 +1113,7 @@ class DesktopIsland(Island):
     def _show_reply_buttons(self) -> None:
         letter, writing = self._letter, bool(self._letter.draft)
         for button in (self.say_btn, self.type_btn, self.whats_btn):
-            button.setVisible(not writing)
+            button.setVisible(not writing and not (button is not self.whats_btn and letter.mail and letter.mail.automatic))
         for button in (self.send_btn, self.change_btn, self.back_btn):
             button.setVisible(writing)
         self.hear_btn.setVisible(self._speaker is not None and speech.chosen() is not None)
@@ -1059,16 +1132,16 @@ class DesktopIsland(Island):
         self.update()
 
     def _open_letter(self) -> None:
-        app = self._letter.app
+        letter = self._letter
         self.go(IDLE)
         try:
-            os.startfile("shell:AppsFolder\\" + app)
+            os.startfile(letter.mail.page if letter.mail else "shell:AppsFolder\\" + letter.app)
         except OSError:
-            logging.warning("WhatsApp could not be opened")
+            logging.warning("the message could not be opened")
 
     def _hear_letter(self) -> None:
         self._hush()
-        self._speaker.say(f"{self._letter.who} disse: {self._letter.text}")
+        self._speaker.say(f"{self._letter.who} disse: {self._letter.text[:600]}")
 
     def _dictate_reply(self) -> None:
         self._start_voice(Dictation, self._dictated_reply)
@@ -1092,6 +1165,9 @@ class DesktopIsland(Island):
     def _send_reply(self) -> None:
         """The person has just seen this text and to whom it goes."""
         letter = self._letter
+        if letter.mail and letter.draft:
+            self._send_mail(letter)
+            return
         if self._listening() or not letter.draft:
             return
         self._heard = f"Para {letter.who}: “{letter.draft}”"
@@ -1102,8 +1178,15 @@ class DesktopIsland(Island):
         letter, left = self._letter, -w / 2 + 28
         if letter is None:
             return
-        logo = icons.of_app(letter.app)
-        if logo:
+        logo = icons.of_app(letter.app) if letter.app else None
+        if letter.mail:
+            tint = QColor(_MAIL)
+            tint.setAlpha(50)
+            p.setPen(Qt.NoPen)
+            p.setBrush(tint)
+            p.drawRoundedRect(QRectF(left, 20, 44, 44), 12, 12)
+            self._symbol(p, QRectF(left, 20, 44, 44), _ICONS["mail"], _MAIL, 22)
+        elif logo:
             self._paint_icon(p, logo, QRectF(left, 20, 44, 44), 12)
 
         def write(area, font, color, text, rows):
@@ -1125,10 +1208,12 @@ class DesktopIsland(Island):
         write(QRectF(left + 58, 38, w - 180, 40), self._font(13), dim, letter.text, 2)
         wide = w - 28 - 24 - 66 * 3 - 24
         if letter.draft:
-            write(QRectF(left, 94, wide, 18), self._font(12), dim, "Enviar esta resposta?", 1)
+            write(QRectF(left, 94, wide, 18), self._font(12), dim,
+                  f"Enviar para {letter.mail.address}?" if letter.mail else "Enviar esta resposta?", 1)
             write(QRectF(left, 116, wide, 92), self._font(14), white, letter.draft, 4)
         elif not letter.ideas:
             write(QRectF(left, 128, wide, 44), self._font(13), dim,
+                  "Este remetente não recebe respostas." if letter.mail and letter.mail.automatic else
                   "Pensando em respostas…" if letter.ideas is None else "Sem sugestões agora. Fale ou escreva a sua.", 1)
 
     def download_changed(self, progress) -> None:
@@ -1195,7 +1280,7 @@ class DesktopIsland(Island):
 
     def show_accounts(self) -> None:
         if self._accounts is None:
-            self._accounts = Accounts(self.ask_discord, self.ask_calendar, self._discord.known if self._discord else lambda: False)
+            self._accounts = Accounts(self.ask_discord, self.ask_calendar, self._discord.known if self._discord else lambda: False, self.ask_gmail)
         self._accounts.show()
         self._accounts.raise_()
         self._accounts.activateWindow()
@@ -2098,6 +2183,8 @@ class DesktopIsland(Island):
         if self._job and self._job.isRunning():
             self._job.cancel()
             self._job.wait(3000)
+        for job in self._answers:
+            job.wait(5000)  # an answer on its way
         for ideas in self._ideas:
             ideas.cancel()
             ideas.wait(2000)
@@ -2129,7 +2216,7 @@ def main() -> None:
     logging.getLogger("faster_whisper").setLevel(logging.WARNING)
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
-    island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(),
+    island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(), mail=gmail.Gmail(),
                            agent=Antigravity() if Antigravity.installed() else None)
     faulthandler.enable()  # a crash leaves its reason in the log
     SHOW.unlink(missing_ok=True)

@@ -1,5 +1,5 @@
-"""The window where a person connects their own accounts. Nothing here sees a password: each sign-in happens in the
-service's own page or program, and what must be kept is encrypted for this Windows user."""
+"""The window where a person connects their own accounts. Each sign-in happens in the service's
+own page or program; Gmail uses an app password. What must be kept is encrypted for this Windows user."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import QWidget
 
-from . import agenda, icons, voice
+from . import agenda, gmail, icons, voice
 from .touch import TouchButton
 
 WHATSAPP = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
@@ -89,14 +89,15 @@ def connect_claude() -> None:
 class Accounts(QWidget):
     found = Signal(str, object)
 
-    def __init__(self, ask_discord, ask_calendar, discord_known):
+    def __init__(self, ask_discord, ask_calendar, discord_known, ask_gmail=lambda: None):
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle("Contas da ilha")
         self._discord_known, self._drag, self._checking = discord_known, None, False
-        self._own = {"claude": connect_claude, "discord": ask_discord, "agenda": ask_calendar}
+        self._own = {"claude": connect_claude, "discord": ask_discord, "agenda": ask_calendar, "gmail": ask_gmail}
         self.rows = {"claude": ("Claude", None, "#d97757"), "whatsapp": ("WhatsApp", WHATSAPP, "#25d366"),
-                     "discord": ("Discord", DISCORD, "#5865f2"), "agenda": ("Agenda", None, "#ff453a")}
+                     "discord": ("Discord", DISCORD, "#5865f2"), "agenda": ("Agenda", None, "#ff453a"),
+                     "gmail": ("Gmail", None, "#c5221f")}
         self.states = {key: State("Verificando…", "…") for key in self.rows}
         self.setFixedSize(WIDTH, TOP + ROW * len(self.rows) + 56)
         self.buttons = {}
@@ -128,6 +129,8 @@ class Accounts(QWidget):
                    else State("Veja a chamada e use o mudo pela ilha", "Conectar", action="discord"))
         self._show("agenda", State("Conectada. Avisa 10 minutos antes", "Trocar", True, "agenda") if agenda.load_address()
                    else State("Google Agenda ou Outlook, pelo endereço iCal", "Conectar", action="agenda"))
+        self._show("gmail", State("Conectado. Avisa quando chega e-mail", "Trocar", True, "gmail") if gmail.STORE.exists()
+                   else State("Veja e responda e-mails, com uma senha de app", "Conectar", action="gmail"))
         if self._checking:
             return
         self._checking = True
@@ -212,4 +215,4 @@ class Accounts(QWidget):
                 p.setBrush(GREEN if state.ready else ORANGE)
                 p.drawEllipse(QPointF(66, y + 54), 5, 5)
         self._write(p, QRectF(28, self.height() - 48, 470, 24),
-                    "Suas senhas nunca passam pela ilha: o login é no próprio serviço.", 12, GREY)
+                    "Sua senha normal nunca passa pela ilha. O Gmail usa uma senha de app.", 12, GREY)

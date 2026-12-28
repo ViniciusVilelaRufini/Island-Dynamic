@@ -24,8 +24,13 @@ Responda só com uma lista JSON de 3 textos.\
 """
 
 
-def command() -> list[str]:
-    return [claude_exe(), "-p", "--model", "haiku", "--system-prompt", RULES, "--tools", "", "--strict-mcp-config",
+MAIL_RULES = RULES.replace("mensagens de WhatsApp recebidas", "e-mails recebidos").replace("60 caracteres", "110 caracteres").replace(
+    "o nome da conversa e as últimas mensagens recebidas, da mais antiga para a mais nova", "quem escreveu e o e-mail, com o assunto").replace(
+    "respostas para a última", "respostas curtas")
+
+
+def command(mail: bool = False) -> list[str]:
+    return [claude_exe(), "-p", "--model", "haiku", "--system-prompt", MAIL_RULES if mail else RULES, "--tools", "", "--strict-mcp-config",
             "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--output-format", "text"]
 
 
@@ -53,9 +58,9 @@ def order(app: str, who: str, text: str) -> str:
 class Suggestions(QThread):
     found = Signal(list)  # empty when there are none
 
-    def __init__(self, who: str, messages: list[str]):
+    def __init__(self, who: str, messages: list[str], mail: bool = False):
         super().__init__()
-        self.who, self.messages = who, messages
+        self.who, self.messages, self.mail = who, messages, mail
         self._stop, self._process = threading.Event(), None
 
     def cancel(self) -> None:
@@ -68,7 +73,7 @@ class Suggestions(QThread):
         try:
             WORK.mkdir(parents=True, exist_ok=True)
             self._process = subprocess.Popen(
-                command(), cwd=WORK, env=clean_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                command(self.mail), cwd=WORK, env=clean_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
                 creationflags=subprocess.CREATE_NO_WINDOW)
             if self._stop.is_set():

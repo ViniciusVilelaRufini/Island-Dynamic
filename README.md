@@ -14,6 +14,7 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 - **Chat:** clique na bolinha com o balão, ao lado da ilha, para conversar por escrito.
 - **Música e vídeo:** capa, título e controles do que estiver tocando (Spotify, navegador ou outro player).
 - **WhatsApp:** mostra as mensagens que chegam e sugere respostas.
+- **Gmail:** avisa quando chega e-mail na aba Principal e deixa responder dali.
 - **Discord:** quem está na chamada, mudo, ensurdecer e sair.
 - **Claude Code e Antigravity:** cada sessão aberta, o que ela está fazendo agora, os últimos passos e os agentes trabalhando. Clique em uma sessão para ver os detalhes.
 - **Também:** timer, downloads, próximo compromisso, volume e bloqueio da tela.
@@ -39,6 +40,10 @@ Clique no aviso para responder dali mesmo: escolha uma sugestão, fale ou escrev
 ![Sugestões de resposta na ilha](docs/imagens/responder.png)
 
 Para sugerir, a ilha manda ao Claude, pela sua conta, o nome da conversa e as últimas mensagens que chegaram dela. Isso só acontece quando você abre o aviso.
+
+**E-mail do Gmail**
+
+![E-mail com sugestões de resposta](docs/imagens/email.png)
 
 **Chamada do Discord**
 
@@ -78,13 +83,15 @@ A janela abre na primeira vez. Depois, use o botão direito na ilha → **Conect
 | **WhatsApp** | Clique em **Instalar** se faltar o aplicativo e leia o QR code com o celular. Se aparecer **Permitir**, ligue o acesso às notificações. Os avisos do WhatsApp precisam estar ligados no Windows. |
 | **Discord** | Clique em **Conectar** e siga os 3 passos da tela. Só é usado um número público, o *Application ID*. |
 | **Agenda** | Cole o endereço iCal da sua agenda do Google ou Outlook. |
+| **Gmail** | Digite seu e-mail e cole uma [senha de app](https://support.google.com/mail/answer/185833) do Google, de 16 letras. É preciso ter a verificação em duas etapas ligada. Contas de trabalho ou escola podem não permitir. Para desconectar, clique em **Trocar** e deixe o e-mail vazio. |
 
 O Antigravity e as sessões do Claude Code aparecem sozinhos, se estiverem no PC.
 
 ## Privacidade
 
-- **Senhas:** nunca passam pela ilha. O login acontece no próprio serviço.
-- **Conexões do Discord e da agenda:** ficam criptografadas para o seu usuário do Windows.
+- **Senhas:** a sua senha normal nunca passa pela ilha. O login acontece no próprio serviço.
+- **Gmail:** usa uma senha de app, que dá acesso à sua caixa de e-mails. Ela é enviada só ao Google, e você pode apagá-la na sua conta quando quiser. O e-mail só vai para o Claude sugerir respostas quando você abre o aviso. Os de remetentes automáticos, como bancos e códigos, não vão.
+- **Conexões do Discord, da agenda e do Gmail:** ficam criptografadas para o seu usuário do Windows.
 - **Voz:** vira texto no seu PC. O áudio não é gravado nem enviado.
 - **O que vai para o Claude:** o texto do pedido e, quando a IA precisa usar o computador, imagens da sua tela. Vão pela sua conta do Claude.
 - **WhatsApp:** a ilha lê a notificação do Windows e mostra na tela. Se você clicar nela, o nome da conversa e as últimas mensagens recebidas vão para o Claude sugerir respostas. A ilha não guarda essas mensagens em arquivo.

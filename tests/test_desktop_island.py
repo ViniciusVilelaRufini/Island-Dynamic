@@ -41,7 +41,7 @@ class FakeIdeas(QObject):
     found = Signal(list)
     made = []
 
-    def __init__(self, who, messages):
+    def __init__(self, who, messages, mail=False):
         super().__init__()
         self.who, self.messages, self.cancelled = who, messages, False
         FakeIdeas.made.append(self)
@@ -904,3 +904,47 @@ def test_the_keyboard_is_only_taken_by_the_chat(rig, monkeypatch):
     assert not away()
     rig.go(IDLE)
     assert away() and set(back) <= {77}
+
+
+class FakeAnswer(QObject):
+    done = Signal(bool, str)
+    made = []
+
+    def __init__(self, mail, text):
+        super().__init__()
+        self.mail, self.text = mail, text
+        FakeAnswer.made.append(self)
+
+    def start(self): pass
+    def isRunning(self): return False
+    def wait(self, _): pass
+
+
+def test_answering_an_email(rig):
+    from faceid.gmail import Mail
+    FakeIdeas.made.clear()
+    FakeAnswer.made.clear()
+    rig._make_answer = FakeAnswer
+    rig.mail_came(Mail("Ana", "ana@exemplo.com", "Reunião", "Pode ser às 10?", "<1@x>"))
+    assert rig.state == NOTICE and not FakeIdeas.made
+    click(rig)
+    FakeIdeas.made[-1].found.emit(["Pode sim!"])
+    rig._show_page()
+    rig._idea_btns[0].click()
+    rig.grab()
+    assert not FakeAnswer.made
+    rig.send_btn.click()
+    job = FakeAnswer.made[-1]
+    assert (job.mail.address, job.text, rig.state) == ("ana@exemplo.com", "Pode sim!", IDLE)
+    job.done.emit(False, "Sem internet")
+    click(rig)
+    assert rig.state == desktop.REPLY and rig._letter.draft == "Pode sim!"  # nothing written is lost
+
+
+def test_automatic_emails_are_not_shown_to_claude(rig):
+    from faceid.gmail import Mail
+    FakeIdeas.made.clear()
+    rig.mail_came(Mail("Banco", "no-reply@exemplo.com", "Seu código", "123", automatic=True))
+    click(rig)
+    assert rig.state == desktop.REPLY and not FakeIdeas.made and rig.say_btn.isHidden() and not rig.whats_btn.isHidden()
+    rig.grab()
