@@ -33,7 +33,7 @@ static class Program
             return job.Ok ? 0 : 1;
         }
         Application.EnableVisualStyles();
-        Application.Run(new Window());
+        Application.Run(new Window(args.Contains("/atualizar")));
         return 0;
     }
 }
@@ -169,13 +169,15 @@ class Window : Form
     readonly List<Spot> _spots = new List<Spot>();
     float _scale = 1;
     double _bar;
-    bool _with = true, _removing, _dragging;
+    bool _with = true, _removing, _dragging, _alone;
+    DateTime _ended;
     Spot _over;
     Point _grab;
     Job _job;
     string _page = "start";
 
-    public Window()
+    /// atOnce: opened by the island's own button, where the person already asked for the update.
+    public Window(bool atOnce = false)
     {
         Text = "Instalar a Ilha";
         FormBorderStyle = FormBorderStyle.None;
@@ -190,6 +192,8 @@ class Window : Form
         _clock.Tick += (s, e) => Tick();
         _clock.Start();
         Arrange();
+        _alone = atOnce && Job.Installed;
+        if (_alone) Shown += (s, e) => Install();
     }
 
     static GraphicsPath Round(RectangleF b, float r)
@@ -256,8 +260,9 @@ class Window : Form
         {
             string detail;
             _bar += (Math.Max(_bar, _job.Progress(out detail)) - _bar) * 0.06;
-            if (_job.Finished) { _page = _job.Ok ? "done" : "failed"; Arrange(); }
+            if (_job.Finished) { _page = _job.Ok ? "done" : "failed"; _ended = DateTime.Now; Arrange(); }
         }
+        else if (_page == "done" && _alone && (DateTime.Now - _ended).TotalSeconds > 4) { Close(); return; }
         Invalidate();
     }
 

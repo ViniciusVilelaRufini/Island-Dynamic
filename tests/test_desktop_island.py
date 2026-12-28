@@ -105,6 +105,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop.extras.copias, "OFF", tmp_path / "sem_copias")
     monkeypatch.setattr("faceid.bandeja.STORE", tmp_path / "bandeja.json")
     for name in ("TOLD", "OFF"):
+        monkeypatch.setattr(desktop.atualizar, name, tmp_path / f"versao_{name}")
         monkeypatch.setattr(desktop.resumo, name, tmp_path / name)
     monkeypatch.setattr(desktop.plugins, "FOLDER", tmp_path / "plugins")
     monkeypatch.setattr(desktop.plugins, "ALLOWED", tmp_path / "permitidos.json")

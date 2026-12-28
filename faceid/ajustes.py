@@ -8,7 +8,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QPropertyAnimation, QR
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
-from . import botoes, plugins, resumo, speech, temas, texto
+from . import atualizar, botoes, plugins, resumo, speech, temas, texto
 from . import system_controls as controls
 from .contas import Accounts
 from .touch import TouchButton
@@ -416,6 +416,9 @@ class Settings(QWidget):
         self.setWindowTitle("Ajustes da ilha")
         self._island, self._places, self._drag = island, places, None
         self._plugins_seen: list = []
+        self._update_row: Row | None = None
+        if island.updates:
+            island.updates.changed.connect(self._update_changed)
         self.window_before = 0  # the program in use when it was opened, for the selected text
         self.side = Sidebar(self)
         self.side.chosen.connect(self.open_page)
@@ -618,7 +621,39 @@ class Settings(QWidget):
         self.close()
         QTimer.singleShot(200, lambda: self._island.use_text(action, window))
 
+    def _update_words(self) -> str:
+        u = self._island.updates
+        return {"looking": "Procurando…", "latest": "Você já tem a versão mais nova", "downloading": f"Baixando… {u.part:.0%}",
+                "new": f"A versão {u.release.version} está pronta para baixar" if u.release else "",
+                "opening": "Abrindo o instalador. A ilha fecha e volta sozinha",
+                "failed": "Não deu certo. Confira a internet e tente de novo"}.get(u.state, "Veja se saiu uma versão nova")
+
+    def _update_changed(self) -> None:
+        if not self.isVisible() or self.side.now != "sobre":
+            return
+        if self._island.updates.state == "downloading" and self._island.updates.part and self._update_row:
+            self._update_row.about = self._update_words()  # only the number changes
+            self._update_row.update()
+        else:
+            self._again()
+
+    def _update_card(self) -> Card:
+        u = self._island.updates
+        buttons = []
+        if u.state not in ("looking", "downloading", "opening"):
+            buttons = [pill("Atualizar", u.update, 100) if u.release else pill("Procurar", u.ask, 100)]
+            if u.release:
+                buttons[0].fill = BLUE
+        self._update_row = Row(f"Versão {atualizar.VERSION}", self._update_words(), *buttons, symbol="\ue895", color="#30b158")
+        return Card(self._update_row, Row("Avisar quando sair versão nova", "Procura duas vezes por dia na página do projeto",
+                                          Switch("Avisar quando sair versão nova", not atualizar.OFF.exists(),
+                                                 lambda on: atualizar.OFF.unlink(missing_ok=True) if on else atualizar.OFF.touch()),
+                                          symbol="\uea8f", color="#ff375f"))
+
     def _sobre(self):
+        if self._island.updates:
+            yield self._update_card()
+            yield 8
         yield Card(Row("Testar o rosto", "Liga a webcam e confere se reconhece você", action=lambda: self._leave(self._island.test_face), symbol="\ue722", color="#0a84ff"),
                    Row("Página do projeto", "Novidades, ajuda e o instalador", action=lambda: webbrowser.open(HOME_PAGE), symbol="\ue774", color="#8e8e93"))
         yield 8

@@ -32,7 +32,7 @@ from face_hello import config
 from . import system_controls as controls
 from .demo import Worker
 from .island import FAILED, IDLE, SCANNING, SUCCESS, Island
-from . import agenda, botoes, copias, extras, gmail, icons, plugins, resumo, speech, temas, texto, voice
+from . import agenda, atualizar, botoes, copias, extras, gmail, icons, plugins, resumo, speech, temas, texto, voice
 from .antigravity import APP as ANTIGRAVITY, Antigravity, Dictation
 from .atalho import Shortcut
 from .ajustes import Settings
@@ -92,7 +92,7 @@ _VIDEO = {MUSIC: (7.0, 6.0, 36.0, 22.0, 6.0, 100.0), TRACK: (14.0, 14.0, 96.0, 5
 _BARS = {MUSIC: (21.0, 17.0, 100.0, 100.0), TRACK: (36.0, 42.0, 170.0, 100.0), MENU: (38.0, 38.0, 150.0, 100.0)}
 # Segoe Fluent Icons (Windows 11), then the older set with the same codes.
 _ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a", "send": "\ue724", "back": "\ue72b", "close": "\ue711", "mail": "\ue715",
-          "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "focus": "\ue708", "day": "\ue706", "accounts": "\ue77b", "color": "\ue790", "site": "\ue774", "volume": "\ue767", "muted": "\ue74f", **extras.SYMBOLS}
+          "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "focus": "\ue708", "day": "\ue706", "accounts": "\ue77b", "color": "\ue790", "site": "\ue774", "volume": "\ue767", "muted": "\ue74f", "update": "\ue895", **extras.SYMBOLS}
 _STYLE = """
 QSlider::groove:horizontal{height:6px;border-radius:3px;background:rgba(255,255,255,46)}
 QSlider::sub-page:horizontal{border-radius:3px;background:#f5f5f7}
@@ -168,7 +168,7 @@ def _ramp(t: float, start: float, length: float) -> float:
 
 
 class DesktopIsland(Extras, Island):
-    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer, make_photo=Photo, tunes=None, monitor=None):
+    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer, make_photo=Photo, tunes=None, monitor=None, updates=None):
         super().__init__()
         # Before the window flags: Windows reads this only when the window is created.
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -238,7 +238,7 @@ class DesktopIsland(Extras, Island):
             speaker.level.connect(self._hear)
             speaker.done.connect(self._spoke)
         self._hint = ""
-        self._monitor = monitor
+        self._monitor, self.updates = monitor, updates
         self._build_menu()
         self._close_menu = QTimer(self, singleShot=True, interval=900, timeout=self._left)
         self._collapse = QTimer(self, singleShot=True, interval=2400, timeout=lambda: self.go(IDLE))
@@ -264,7 +264,7 @@ class DesktopIsland(Extras, Island):
         self._looking: str | None = None  # the Claude session opened in the panel
         self._first = 0  # the first line shown, when there are more than fit
         self._load_logo()
-        self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail, tunes, monitor) if x]
+        self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail, tunes, monitor, updates) if x]
         self._make_writer, self._make_photo = make_writer, make_photo
         self._mail, self._make_answer, self._answers = mail, make_answer, []
         if mail:
@@ -296,6 +296,8 @@ class DesktopIsland(Extras, Island):
             downloads.progress.connect(self.download_changed)
             downloads.done.connect(self.download_done)
             downloads.copies.connect(self.copy_changed)
+        if updates:
+            updates.found.connect(self.update_found)
         if monitor:
             monitor.read.connect(self.gauges.show_reading)
         if calendar:
@@ -1681,6 +1683,11 @@ class DesktopIsland(Extras, Island):
             self._settings = Settings(self, _PLACES)
         self._settings.open(page, window)
 
+    def update_found(self, version: str) -> None:
+        if not atualizar.told(version):
+            self.notify(Notice(f"Saiu a versão {version} da ilha", "Clique para atualizar", symbol=_ICONS["update"], color=QColor("#30d158"),
+                               action=lambda: self.settings("sobre"), seconds=12), can_wait=True)
+
     def ask_discord(self) -> None:
         os.startfile(DEVELOPERS)
         text, ok = QInputDialog.getText(
@@ -2789,7 +2796,7 @@ def main() -> None:
     logging.getLogger("faster_whisper").setLevel(logging.WARNING)
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
-    island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(), mail=gmail.Gmail(), tunes=spotify.Spotify(), monitor=Monitor(),
+    island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(), mail=gmail.Gmail(), tunes=spotify.Spotify(), monitor=Monitor(), updates=atualizar.Updates(),
                            agent=Antigravity() if Antigravity.installed() else None)
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Ilha.Digital")  # not grouped with other Python programs
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("ilha.ico"))))

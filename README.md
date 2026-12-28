@@ -30,7 +30,8 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 | A instalação parou ou a internet caiu | Clique em **Tentar de novo** ou abra o instalador outra vez. Ele continua de onde parou. |
 | O Windows não deixa abrir de jeito nenhum | Alguns PCs, como os de escola ou trabalho, bloqueiam programas sem assinatura. Neles, a ilha não vai funcionar. |
 | Fechei a ilha e ela sumiu | Abra pelo ícone **Ilha**, na área de trabalho ou no menu Iniciar. |
-| Quero atualizar ou remover | Baixe e abra o instalador de novo. Ele mostra os botões **Atualizar** e **Remover a ilha**. |
+| Quero atualizar | Clique com o botão direito na ilha → **Sobre** → **Procurar** e depois **Atualizar**. Se a sua versão for antiga e não tiver esse botão, baixe e abra o instalador de novo. |
+| Quero remover | Baixe e abra o instalador de novo. Ele mostra o botão **Remover a ilha**. |
 | As mensagens do WhatsApp não aparecem | Clique com o botão direito na ilha → **Contas**: a linha do WhatsApp diz o que falta. Use o aplicativo da Microsoft Store, não o do navegador, e deixe ele aberto. Dentro do WhatsApp, em **Configurações → Notificações**, deixe os avisos ligados. Só aparecem mensagens novas, e as conversas silenciadas não avisam. |
 | Outra coisa | Conte em [Issues](https://github.com/ViniciusVilelaRufini/Island-Dynamic/issues). O botão **Ver detalhes** abre o relatório da instalação; tire o seu nome dele antes de colar. |
 
@@ -196,6 +197,7 @@ A primeira linha é o nome que aparece na lista. O plugin pode usar:
 - **Texto selecionado:** só é copiado e enviado ao Claude quando você escolhe a ação.
 - **Capturar parte da tela:** a imagem do pedaço marcado só vai para o Claude quando você escolhe **Copiar o texto**, **Explicar** ou **Traduzir**. Nada é salvo em arquivo pela ilha.
 - **Copiados há pouco:** fica só na memória, some quando a ilha fecha e não é enviado a ninguém. O que os gerenciadores de senhas marcam como secreto não entra, mas uma senha copiada de um texto comum entra. Dá para desligar em **Ajustes → Ferramentas**.
+- **Atualizações:** duas vezes por dia, a ilha pergunta ao GitHub qual é a última versão. Nada seu é enviado, e o instalador só é baixado quando você clica em **Atualizar**. Dá para desligar em **Ajustes → Sobre**.
 - **Bandeja:** guarda só o endereço dos arquivos. Eles continuam onde estavam, e o que você arrasta para fora é uma cópia.
 - **Atalho Ctrl + Windows:** só verifica se as teclas estão apertadas naquele instante. O que você digita não é lido nem guardado.
 

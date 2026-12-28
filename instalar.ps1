@@ -38,8 +38,8 @@ try {
     $python = "$Destino\python\python.exe"
 
     Step 'Fechando a ilha, se estiver aberta'
-    Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Destino\python\") } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    $abertos = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$Destino\python\") })
+    $abertos | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
     Step 'Preparando o Python da ilha (separado de qualquer outro neste PC)'
     $uvPronto = Get-Command uv -ErrorAction SilentlyContinue
@@ -53,8 +53,9 @@ try {
         Invoke-Uv python install 3.11 --install-dir "$temp\python" --no-bin
         $base = Get-ChildItem "$temp\python" -Directory -Filter 'cpython-3.11.*' | Select-Object -First 1
         Copy-Item -LiteralPath $base.FullName "$Destino\python" -Recurse
-        Get-ChildItem "$Destino\python" -Recurse -Filter EXTERNALLY-MANAGED | Remove-Item
     }
+    # This Python is only the island's. The mark, also left by older versions, would refuse the update.
+    Get-ChildItem "$Destino\python\Lib" -Filter EXTERNALLY-MANAGED | Remove-Item
     Invoke-Uv pip install --python $python -r "$PSScriptRoot\requisitos\ilha.txt"
 
     Step 'Copiando a ilha'
@@ -116,6 +117,10 @@ try {
 } catch {
     Write-Host "`nNão deu certo: $_" -ForegroundColor Red
     Write-Host 'Nada do Windows foi alterado. Você pode rodar o instalador de novo: ele continua de onde parou.'
+    if ($abertos -and -not $NaoAbrir) {  # an update that failed must not leave the person without the island
+        $programa = @("$Destino\python\Ilha.exe", "$Destino\python\pythonw.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        if ($programa) { Start-Process $programa '-X utf8 -m faceid.desktop' -WorkingDirectory $Destino }
+    }
     exit 1
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
