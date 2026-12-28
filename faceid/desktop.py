@@ -209,6 +209,7 @@ class DesktopIsland(Extras, Island):
         self._unread: dict[str, int] = {}
         self._photos: dict[str, QImage] = {}
         self._photo_jobs: list = []
+        self.heard_at, self.hearing = 0.0, ""  # when the last message came, and whether they can be read
         self._with, self._whats = "", ""  # the conversation shown, and WhatsApp's identifier
         self._latest: Letter | None = None
         self._letters: dict[str, list[str]] = {}  # the latest messages of each conversation
@@ -290,6 +291,7 @@ class DesktopIsland(Extras, Island):
         if media:
             media.changed.connect(self.play_changed)
             media.message.connect(self.message_came)
+            media.listening.connect(lambda state: setattr(self, "hearing", state))
         if downloads:
             downloads.progress.connect(self.download_changed)
             downloads.done.connect(self.download_done)
@@ -1129,7 +1131,7 @@ class DesktopIsland(Extras, Island):
     def message_came(self, app: str, who: str, text: str) -> None:
         self.notify(Notice(who, text, icons.of_app(app), "\ue8bd", QColor("#30d158"),
                            action=lambda: self.open_letter(Letter(app, who, text)), person=who), can_wait=True)
-        self._whats = app
+        self._whats, self.heard_at = app, time.time()
         self._keep(who, False, text)
         self._find_photo(who)
         self._recent = [m for m in self._recent[-39:] if m[0] > time.time() - 86400] + [(time.time(), who, text)]

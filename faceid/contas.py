@@ -7,6 +7,7 @@ import logging
 import os
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +20,8 @@ from .touch import TouchButton
 
 WHATSAPP = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
 WHATSAPP_STORE = "ms-windows-store://pdp/?ProductId=9NKSQGP7F2NH"
-NOTIFICATIONS = "ms-settings:privacy-notifications"
+NOTIFICATIONS = "ms-settings:privacy-notifications"  # who may read them
+WARNINGS = "ms-settings:notifications"  # which programs show them
 SPOTIFY = ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify.Spotify", "Spotify")  # Store, or from the site
 DISCORD = "com.squirrel.Discord.Discord"
 GREEN, GREY, ORANGE = QColor("#32d74b"), QColor(245, 245, 247, 150), QColor("#ff9f0a")
@@ -68,21 +70,37 @@ _ASK_WINDOWS = """
 $ErrorActionPreference = 'Stop'
 $null = [Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications.Management, ContentType = WindowsRuntime]
 $access = try { "$([Windows.UI.Notifications.Management.UserNotificationListener]::Current.GetAccessStatus())" } catch { '' }
-@{ installed = [bool](Get-AppxPackage 5319275A.WhatsAppDesktop); access = $access } | ConvertTo-Json -Compress
+$base = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion'
+function Off($Path, $Name) { (Test-Path -LiteralPath $Path) -and (Get-Item -LiteralPath $Path).GetValue($Name) -eq 0 }
+$own = "$base\\Notifications\\Settings\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
+@{ installed = [bool](Get-AppxPackage 5319275A.WhatsAppDesktop); access = $access
+   silent = (Off "$base\\PushNotifications" 'ToastEnabled'); muted = (Off $own 'Enabled') -or (Off $own 'ShowInActionCenter')
+   running = [bool](Get-Process WhatsApp* -ErrorAction SilentlyContinue) } | ConvertTo-Json -Compress
 """
 
 
-def whatsapp_state() -> State:
+def whatsapp_state(hearing: str = "", heard_at: float = 0.0) -> State:
+    """hearing: what the reader of notifications said. heard_at: when the last message came. The first thing missing is told."""
     try:
         found = json.loads(_output(["powershell.exe", "-NoProfile", "-Command", _ASK_WINDOWS]))
     except ValueError:
         found = {}
     if not found.get("installed"):
-        return State("Falta o WhatsApp para Windows, da Microsoft Store", "Instalar", action=WHATSAPP_STORE)
-    if found.get("access") != "Allowed":
-        return State("Permita que aplicativos vejam as notificações", "Permitir", action=NOTIFICATIONS)
-    return State("Avisos ligados. Para entrar, abra e leia o QR code", "Abrir", True,
-                 "shell:AppsFolder\\" + WHATSAPP)
+        return State("Falta o aplicativo da Microsoft Store. O WhatsApp do navegador não serve", "Instalar", action=WHATSAPP_STORE)
+    if hearing == "denied" or not heard_at and found.get("access") != "Allowed":
+        return State("Ligue o acesso às notificações, inclusive para aplicativos", "Permitir", action=NOTIFICATIONS)
+    if found.get("silent"):
+        return State("As notificações do Windows estão desligadas", "Ligar", action=WARNINGS)
+    if found.get("muted"):
+        return State("Os avisos do WhatsApp estão desligados no Windows", "Ligar", action=WARNINGS)
+    program = "shell:AppsFolder\\" + WHATSAPP
+    if not found.get("running"):
+        return State("O WhatsApp está fechado. Abra e deixe aberto", "Abrir", action=program)
+    if hearing == "error":
+        return State("Não consegui ler os avisos. Feche e abra a ilha", "Abrir", action=program)
+    if heard_at:
+        return State(f"Funcionando. Última mensagem às {time.strftime('%H:%M', time.localtime(heard_at))}", "Abrir", True, program)
+    return State("Esperando mensagem. No WhatsApp, deixe as Notificações ligadas", "Abrir", True, program)
 
 
 def connect_claude() -> None:
@@ -95,9 +113,9 @@ def connect_claude() -> None:
 class Accounts(QWidget):
     found = Signal(str, object)
 
-    def __init__(self, ask_discord, ask_calendar, discord_known, ask_gmail=lambda: None, ask_spotify=lambda: None, wide=WIDTH):
+    def __init__(self, ask_discord, ask_calendar, discord_known, ask_gmail=lambda: None, ask_spotify=lambda: None, wide=WIDTH, messages=lambda: ("", 0.0)):
         super().__init__()
-        self._wide = wide
+        self._wide, self._messages = wide, messages
         self._discord_known, self._checking = discord_known, False
         self._own = {"claude": connect_claude, "discord": ask_discord, "agenda": ask_calendar, "gmail": ask_gmail, "spotify": ask_spotify}
         self.rows = {"claude": ("Claude", None, "#d97757"), "whatsapp": ("WhatsApp", WHATSAPP, "#25d366"),
@@ -141,7 +159,7 @@ class Accounts(QWidget):
 
         def look():
             try:
-                for key, state in (("whatsapp", whatsapp_state), ("claude", claude_state)):
+                for key, state in (("whatsapp", lambda: whatsapp_state(*self._messages())), ("claude", claude_state)):
                     self.found.emit(key, state())
             except RuntimeError:
                 pass  # the island was closed meanwhile

@@ -36,9 +36,21 @@ def test_claude_not_installed(monkeypatch):
     (False, "Allowed", "Instalar", contas.WHATSAPP_STORE), (True, "Denied", "Permitir", contas.NOTIFICATIONS),
     (True, "Allowed", "Abrir", "shell:AppsFolder\\" + contas.WHATSAPP)])
 def test_whatsapp(monkeypatch, installed, access, button, action):
-    monkeypatch.setattr(contas, "_output", lambda *_: json.dumps({"installed": installed, "access": access}))
+    monkeypatch.setattr(contas, "_output", lambda *_: json.dumps({"installed": installed, "access": access, "running": True}))
     state = contas.whatsapp_state()
     assert (state.button, state.action) == (button, action)
+
+
+@pytest.mark.parametrize("found, heard, words, ready", [
+    ({}, ("ok", 0.0), "Esperando", True), ({}, ("ok", 1e9), "Última mensagem", True), ({}, ("denied", 0.0), "Ligue o acesso", False),
+    ({"access": "Unspecified"}, ("ok", 1e9), "Última mensagem", True), ({"access": "Unspecified"}, ("ok", 0.0), "Ligue o acesso", False),
+    ({"silent": True}, ("ok", 0.0), "Windows estão desligadas", False), ({"muted": True}, ("ok", 0.0), "WhatsApp estão desligados", False),
+    ({"running": False}, ("ok", 0.0), "fechado", False), ({}, ("error", 0.0), "Não consegui", False)])
+def test_what_is_missing_for_whatsapp(monkeypatch, found, heard, words, ready):
+    whole = {"installed": True, "access": "Allowed", "silent": False, "muted": False, "running": True, **found}
+    monkeypatch.setattr(contas, "_output", lambda *_: json.dumps(whole))
+    state = contas.whatsapp_state(*heard)
+    assert words in state.text and state.ready is ready and state.action
 
 
 def test_buttons_do_what_they_say(app, monkeypatch):

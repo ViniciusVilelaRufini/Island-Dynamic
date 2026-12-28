@@ -61,6 +61,7 @@ def accent(image: QImage) -> QColor:
 class Media(QThread):
     changed = Signal(object, object, str)  # Song or None, cover bytes or None, program
     message = Signal(str, str, str)  # program, who, text
+    listening = Signal(str)  # "ok", "denied" or "error": whether the messages can be read
 
     def __init__(self):
         super().__init__()
@@ -78,7 +79,10 @@ class Media(QThread):
             for line in p.stdout:
                 try:
                     data = json.loads(line)
-                    if data.get("message"):
+                    if "messages" in data:
+                        logging.info("notifications: %s", data["messages"])
+                        self.listening.emit(data["messages"])
+                    elif data.get("message"):
                         self.message.emit(data["app"], data["title"], data["text"])
                     else:
                         self.changed.emit(*parse(line), data.get("app", ""))

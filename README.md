@@ -31,6 +31,7 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 | O Windows não deixa abrir de jeito nenhum | Alguns PCs, como os de escola ou trabalho, bloqueiam programas sem assinatura. Neles, a ilha não vai funcionar. |
 | Fechei a ilha e ela sumiu | Abra pelo ícone **Ilha**, na área de trabalho ou no menu Iniciar. |
 | Quero atualizar ou remover | Baixe e abra o instalador de novo. Ele mostra os botões **Atualizar** e **Remover a ilha**. |
+| As mensagens do WhatsApp não aparecem | Clique com o botão direito na ilha → **Contas**: a linha do WhatsApp diz o que falta. Use o aplicativo da Microsoft Store, não o do navegador, e deixe ele aberto. Dentro do WhatsApp, em **Configurações → Notificações**, deixe os avisos ligados. Só aparecem mensagens novas, e as conversas silenciadas não avisam. |
 | Outra coisa | Conte em [Issues](https://github.com/ViniciusVilelaRufini/Island-Dynamic/issues). O botão **Ver detalhes** abre o relatório da instalação; tire o seu nome dele antes de colar. |
 
 ## O que ela faz
@@ -150,7 +151,7 @@ A janela abre na primeira vez. Depois, use o botão direito na ilha → **Contas
 | Conta | Como conectar |
 |---|---|
 | **Claude** (para falar com a IA) | Clique em **Instalar** ou **Entrar**. O navegador abre e você entra na sua própria conta. É preciso ter um plano que inclua o Claude Code. |
-| **WhatsApp** | Clique em **Instalar** se faltar o aplicativo e leia o QR code com o celular. Se aparecer **Permitir**, ligue o acesso às notificações. Os avisos do WhatsApp precisam estar ligados no Windows. |
+| **WhatsApp** | Clique em **Instalar** se faltar o aplicativo e leia o QR code com o celular. Se aparecer **Permitir**, ligue o acesso às notificações. Se aparecer **Ligar**, ligue os avisos do WhatsApp no Windows. |
 | **Discord** | Clique em **Conectar** e siga os 3 passos da tela. Só é usado um número público, o *Application ID*. |
 | **Agenda** | Cole o endereço iCal da sua agenda do Google ou Outlook. |
 | **Spotify** | Clique em **Conectar** e siga os passos da tela. O Spotify pede uma conta Premium e que cada pessoa crie a própria conexão. Só é usado um código público, o *Client ID*. A permissão vale 180 dias; depois, é só conectar de novo. |

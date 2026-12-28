@@ -429,7 +429,8 @@ class Settings(QWidget):
         self.editor.changed.connect(island._buttons_changed)
         self.editor.link_removed.connect(island._remove_link)
         self.accounts = Accounts(island.ask_discord, island.ask_calendar, island._discord.known if island._discord else lambda: False,
-                                 island.ask_gmail, island.ask_spotify, wide=INSIDE)
+                                 island.ask_gmail, island.ask_spotify, wide=INSIDE,
+                                 messages=lambda: (island.hearing, island.heard_at))
         self._fade = QPropertyAnimation(self, b"windowOpacity", self, duration=170)
         self.resize(WIDTH, HEIGHT)
 
