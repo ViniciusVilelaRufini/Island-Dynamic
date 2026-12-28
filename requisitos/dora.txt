@@ -1,0 +1,15 @@
+# A voz usa versões diferentes das da ilha, por isso fica em uma pasta própria
+attrs==26.1.0
+cloudpickle==3.1.3
+dlinfo==2.0.0
+espeakng_loader==0.2.4
+flatbuffers==26.12.11
+joblib==1.6.0
+kokoro_onnx==0.7.0
+numpy==2.4.6
+onnxruntime==1.32.0
+packaging==26.4
+pathvalidate==3.3.1
+phonemizer==3.6.0
+protobuf==7.37.1
+typing_extensions==4.16.0

@@ -1,0 +1,15 @@
+Island Dynamic
+
+Based on Windows-Face-Hello by everglow01 (https://github.com/everglow01/Windows-Face-Hello),
+commit ff99b3c, licensed under the Apache License 2.0.
+
+Changes made to the original files:
+  cp/CFaceCredential.cpp, cp/CFaceCredential.h, cp/FaceHelloCP.vcxproj, cp/PipeClient.h, cp/ScanProtocol.cpp,
+  cp/tests/FaceTilesTests.cpp, cp/tests/FaceTilesTests.vcxproj
+  face_hello/i18n.py, face_hello/service.py
+  tests/test_account_scans.py
+  THIRD_PARTY_LICENSES.md (components of the island added)
+  The original documentation was moved to docs/facehello. The original .github workflows were removed.
+
+Added: faceid/, requisitos/, instalar.*, desinstalar.*, cp/Island.*, cp/tests/IslandDemo.cpp, scripts/build_local.py,
+README.md and the tests of these parts.

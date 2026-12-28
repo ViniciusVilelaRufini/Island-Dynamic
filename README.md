@@ -1,0 +1,83 @@
+# Island Dynamic
+
+Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma cápsula preta no topo da tela que se abre com animações quando algo acontece ou quando você clica.
+
+![Sessões do Claude na ilha](docs/imagens/sessoes.png)
+
+> Projeto pessoal, em português, em fase inicial. Uso **não comercial** (veja [Licenças](#licenças)).
+
+## O que ela faz
+
+- **Falar com a IA:** clique no microfone ou aperte **Ctrl + Windows** e peça em voz alta. Ela responde falando e pode abrir programas, pesquisar e usar o computador.
+- **Música e vídeo:** capa, título e controles do que estiver tocando (Spotify, navegador ou outro player).
+- **WhatsApp:** mostra as mensagens que chegam.
+- **Discord:** quem está na chamada, mudo, ensurdecer e sair.
+- **Claude Code e Antigravity:** cada sessão aberta, o que ela está fazendo agora, os últimos passos e os agentes trabalhando. Clique em uma sessão para ver os detalhes.
+- **Também:** timer, downloads, próximo compromisso, volume e bloqueio da tela.
+- **Teste de rosto:** reconhecimento pela webcam, no estilo Face ID.
+
+Dá para mudar a ilha de lugar: arraste ou use o botão direito.
+
+## Instalar
+
+Precisa de Windows 10 ou 11 de 64 bits, cerca de 4 GB livres e internet para baixar aproximadamente 1,5 GB.
+
+1. Clique em **Code → Download ZIP** nesta página e extraia o arquivo.
+2. Abra a pasta e dê dois cliques em **`instalar.bat`**.
+3. No fim, a ilha aparece no topo da tela e a janela **Conectar contas** se abre.
+
+O instalador não pede administrador e não mexe no login do Windows. Se a internet cair, rode de novo: ele continua de onde parou. Para remover, use **`desinstalar.bat`**.
+
+## Conectar as contas
+
+![Janela de contas](docs/imagens/contas.png)
+
+A janela abre na primeira vez. Depois, use o botão direito na ilha → **Conectar contas**. Conecte só o que quiser.
+
+| Conta | Como conectar |
+|---|---|
+| **Claude** (para falar com a IA) | Clique em **Instalar** ou **Entrar**. O navegador abre e você entra na sua própria conta. É preciso ter um plano que inclua o Claude Code. |
+| **WhatsApp** | Clique em **Instalar** se faltar o aplicativo e leia o QR code com o celular. Se aparecer **Permitir**, ligue o acesso às notificações. Os avisos do WhatsApp precisam estar ligados no Windows. |
+| **Discord** | Clique em **Conectar** e siga os 3 passos da tela. Só é usado um número público, o *Application ID*. |
+| **Agenda** | Cole o endereço iCal da sua agenda do Google ou Outlook. |
+
+O Antigravity e as sessões do Claude Code aparecem sozinhos, se estiverem no PC.
+
+## Privacidade
+
+- **Senhas:** nunca passam pela ilha. O login acontece no próprio serviço.
+- **Conexões do Discord e da agenda:** ficam criptografadas para o seu usuário do Windows.
+- **Voz:** vira texto no seu PC. O áudio não é gravado nem enviado.
+- **O que vai para o Claude:** o texto do pedido e, quando a IA precisa usar o computador, imagens da sua tela. Vão pela sua conta do Claude.
+- **WhatsApp:** a ilha só lê a notificação do Windows e mostra na tela.
+- **Atalho Ctrl + Windows:** só verifica se as teclas estão apertadas naquele instante. O que você digita não é lido nem guardado.
+
+A IA pode errar. Quando ela usa o computador, o [DeskDive](https://github.com/lymvista/DeskDive) pede confirmação em ações delicadas e para se você mexer no mouse. Não use para compras, senhas ou dados de banco.
+
+## Login do Windows com o rosto (avançado)
+
+O código também tem o desbloqueio do Windows pelo rosto, mas o instalador acima **não** ativa essa parte. Ela exige administrador, compilar um componente em C++ e cuidado: um erro pode atrapalhar a entrada no Windows.
+
+- Uma webcam comum é **menos segura** que o Windows Hello e pode ser enganada por uma foto ou vídeo de boa qualidade. Não use em PC com dados sensíveis.
+- Mantenha sempre o PIN ou a senha funcionando.
+- Peças: `cp/` (tela de bloqueio), `scripts/build_local.py` (monta o pacote), `faceid/demo.py` (cadastro) e `faceid/installer/` (instalar e remover).
+- Comece pela [documentação do projeto original](docs/facehello/README.md).
+
+## Para quem quer mexer no código
+
+```powershell
+uv venv --python 3.11
+uv pip install -r requisitos/ilha.txt pytest
+uv run --no-project python -m faceid.desktop
+uv run --no-project python -m pytest tests/test_desktop_island.py tests/test_voice.py tests/test_speech.py tests/test_agents.py tests/test_discord.py tests/test_activities.py tests/test_contas.py
+```
+
+A voz precisa dos arquivos que o `instalar.bat` baixa. O código da ilha fica em `faceid/`: `desktop.py` é a ilha, `voice.py` a conversa, `contas.py` a janela de contas e `claude_code.py` as sessões. Ideias e correções são bem-vindas em *Issues* e *Pull requests*. Não envie senhas, tokens nem capturas de tela com dados pessoais.
+
+## Licenças
+
+O código usa a licença [Apache 2.0](LICENSE). Ele parte do [Windows-Face-Hello](https://github.com/everglow01/Windows-Face-Hello), de everglow01; as mudanças estão em [NOTICE](NOTICE).
+
+O modelo de reconhecimento de rosto (InsightFace `buffalo_l`) permite **só uso não comercial**. Os outros componentes estão em [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+Este projeto não é ligado à Apple, Anthropic, WhatsApp, Discord, Google, Spotify ou Microsoft.
