@@ -242,3 +242,14 @@ def test_a_long_speech_is_transcribed_one_at_a_time(job, monkeypatch):
     assert len(started) == 1
     job._early = None
     assert job._words(voice.np.concatenate(audio))
+
+
+def test_typed_requests_are_done_at_once_too(monkeypatch):
+    opened = []
+    monkeypatch.setattr(voice.os, "startfile", opened.append)
+    monkeypatch.setattr(voice.VoiceJob, "prepares", False)
+    assert voice.ChatJob("abra o YouTube")._answer()[0] and opened
+    asked = []
+    monkeypatch.setattr(voice.VoiceJob, "ask", lambda self, text: asked.append(text) or (True, "ok"))
+    voice.VoiceJob("abra o YouTube")._answer()  # a "continue" or a confirmed message goes as it is
+    assert asked == ["abra o YouTube"] and len(opened) == 1

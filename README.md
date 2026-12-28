@@ -11,6 +11,7 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 ## O que ela faz
 
 - **Falar com a IA:** clique no microfone ou aperte **Ctrl + Windows** e peça em voz alta. Ela responde falando e pode abrir programas, pesquisar e usar o computador.
+- **Chat:** clique na bolinha com o balão, ao lado da ilha, para conversar por escrito.
 - **Música e vídeo:** capa, título e controles do que estiver tocando (Spotify, navegador ou outro player).
 - **WhatsApp:** mostra as mensagens que chegam e sugere respostas.
 - **Discord:** quem está na chamada, mudo, ensurdecer e sair.
@@ -42,6 +43,10 @@ Para sugerir, a ilha manda ao Claude, pela sua conta, o nome da conversa e as ú
 **Chamada do Discord**
 
 ![Pessoas e botões da chamada do Discord](docs/imagens/discord.png)
+
+**Chat com a IA**
+
+![Conversa por escrito na ilha](docs/imagens/chat.png)
 
 **Resposta da IA**
 

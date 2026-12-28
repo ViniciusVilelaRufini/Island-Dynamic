@@ -80,7 +80,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop.controls, "Volume", lambda: volume)
     monkeypatch.setattr(desktop.controls, "full_screen_app_running", lambda: False)
     workers = []
-    island = desktop.DesktopIsland(lambda: workers.append(FakeWorker()) or workers[-1], FakeVoice, make_ideas=FakeIdeas)
+    island = desktop.DesktopIsland(lambda: workers.append(FakeWorker()) or workers[-1], FakeVoice, make_ideas=FakeIdeas, make_chat=FakeVoice)
     island.show()
     island.calls, island.vol, island.workers = calls, volume, workers
     yield island
@@ -432,7 +432,7 @@ def test_cancelled_request_is_not_spoken(talking):
     assert talking._speaker.said == [] and talking._collapse.isActive()
 
 
-def test_chat_button_beside_the_island_starts_listening(rig):
+def test_chat_button_beside_the_island_opens_the_chat(rig):
     rig.go(IDLE)
     for spring in (rig._spring, rig._dot_at):
         spring.value = spring.target
@@ -441,9 +441,8 @@ def test_chat_button_beside_the_island_starts_listening(rig):
     QTest.mouseMove(rig, spot)
     rig.grab()
     QTest.mouseClick(rig, Qt.LeftButton, pos=spot)
-    assert rig.state == LISTENING and rig._dot_at.target[-1] == 0
-    end(rig, True, "Feito.")
-    click_close(rig)
+    assert rig.state == desktop.CHAT and rig._dot_at.target[-1] == 0
+    rig.go(IDLE)
     assert rig.state == IDLE and rig._dot_at.target[-1] == 100
 
 
@@ -847,3 +846,61 @@ def test_suggestions_have_no_tools_and_bad_answers_are_ignored(monkeypatch):
     assert args[args.index("--tools") + 1] == "" and "--strict-mcp-config" in args and "--mcp-config" not in args
     assert respostas.parse('```json\n["a", " b\\n c ", 3, "a", "d", "e"]\n```') == ["a", "b c", "d"]
     assert respostas.parse("não sei") == respostas.parse("[quebrado") == respostas.parse("[1, }]") == []
+
+
+def test_written_conversation(rig):
+    rig.open_chat()
+    rig._show_page()
+    rig.chat.line.setText("  Abra o site  ")
+    rig.chat.send()
+    job = rig._voice
+    job.running = True
+    assert job.text == "Abra o site" and rig.chat.texts() == ["Abra o site", "Pensando…"] and not rig.chat.line.text()
+    rig.chat.line.setText("mais uma")
+    rig.chat.send()
+    assert rig._voice is job and rig.chat.line.text() == "mais uma"  # one at a time, and nothing typed is lost
+    job.saying.emit("Um momento.")
+    assert rig.chat.texts()[-1] == "Um momento."
+    job.working.emit("Agindo no PC…")
+    assert rig.state == BUSY  # out of the way
+    job.running = False
+    job.finished_job.emit(True, "Abri o site. " * 60)
+    assert rig.state == desktop.CHAT and rig.chat.texts()[-1].startswith("Abri o site.")
+    rig.grab()
+
+
+def test_answer_after_the_chat_was_closed_is_a_notice(rig):
+    rig.open_chat()
+    rig._ask_chat("Quanto é dois mais dois?")
+    rig.chat_close.click() if rig.chat.isEnabled() else rig.go(IDLE)
+    rig._voice.finished_job.emit(True, "Quatro.")
+    assert rig.state == NOTICE and rig._notice.text == "Quatro."
+    click(rig)
+    assert rig.state == desktop.CHAT
+
+
+def test_spoken_requests_are_in_the_chat_but_dictated_replies_are_not(rig, monkeypatch):
+    rig.talk()
+    rig._voice.heard.emit("que dia é hoje")
+    end(rig, True, "Segunda.")
+    assert rig.chat.texts() == ["que dia é hoje", "Segunda."]
+    monkeypatch.setattr(desktop, "Dictation", FakeVoice)
+    rig.open_letter(desktop.Letter("WA!App", "Ana", "oi"))
+    rig._dictate_reply()
+    rig._voice.heard.emit("segredo")
+    end(rig, True, "segredo")
+    rig._send_reply()
+    end(rig, True, "Enviei.")
+    assert len(rig.chat.texts()) == 2
+
+
+def test_the_keyboard_is_only_taken_by_the_chat(rig, monkeypatch):
+    back = []
+    monkeypatch.setattr(desktop.controls, "window_in_front", lambda: 77)
+    monkeypatch.setattr(desktop.controls, "bring_back", back.append)
+    away = lambda: bool(rig.windowHandle().flags() & desktop.Qt.WindowDoesNotAcceptFocus)
+    assert away()
+    rig.open_chat()
+    assert not away()
+    rig.go(IDLE)
+    assert away() and set(back) <= {77}

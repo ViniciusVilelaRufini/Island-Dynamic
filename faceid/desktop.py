@@ -38,6 +38,7 @@ from .contas import Accounts
 from .claude_code import APP as CLAUDE, ClaudeCode, Session
 from .discord import Call, Discord, valid_id
 from .downloads import Downloads, size_text
+from .conversa import Conversation
 from .respostas import Suggestions, order
 from .media import Media, Song, accent
 from .touch import TouchButton
@@ -50,11 +51,12 @@ NOTICE, TIMER = "notice", "timer"  # a passing notice; the timer page
 CALL = "call"  # the Discord call
 AGENT = "agent"  # Antigravity, and Claude Code inside it
 REPLY = "reply"  # a message, and what to answer
-PAGES = (MENU, TIMER, CALL, AGENT, REPLY)
+CHAT = "chat"  # the written conversation with the island
+PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT)
 DISCORD, DEVELOPERS = "com.squirrel.Discord.Discord", "https://discord.com/developers/applications"
 LISTENING, WORKING, BUSY, ANSWER = "listening", "working", "busy", "answer"
 VOICE = (LISTENING, WORKING, BUSY, ANSWER)
-STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, WAITING, ANSWER)  # nothing moves once the capsule settles
+STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, CHAT, WAITING, ANSWER)  # nothing moves once the capsule settles
 TOP = 4
 POSITION = config.DATA_DIR / "posicao.json"
 NO_SHORTCUT = config.DATA_DIR / "sem_atalho"  # exists when Ctrl + Windows was turned off
@@ -70,7 +72,7 @@ _SCAN = (208.0, 204.0, 46.0)
 _ANSWER_MARGIN = 84
 _LINE, _LINES = 42.0, 3  # each session in the panel, and how many are seen at once
 _SIZES = {IDLE: (116.0, 30.0, 15.0), MENU: _PANEL, MUSIC: (196.0, 34.0, 17.0), TRACK: (344.0, 84.0, 30.0),
-          NOTICE: (344.0, 84.0, 30.0), TIMER: (520.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
+          NOTICE: (344.0, 84.0, 30.0), TIMER: (520.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
           WORKING: (460.0, 104.0, 36.0), BUSY: (268.0, 38.0, 19.0)}
 _HOVER = {IDLE: (132.0, 34.0, 17.0), MUSIC: (212.0, 38.0, 19.0)}
 # The cover travels between these places: from left, top, width, height, corner, opacity.
@@ -81,7 +83,7 @@ _VIDEO = {MUSIC: (7.0, 6.0, 36.0, 22.0, 6.0, 100.0), TRACK: (14.0, 14.0, 96.0, 5
 # And the sound bars between these: from right, middle, scale, opacity.
 _BARS = {MUSIC: (21.0, 17.0, 100.0, 100.0), TRACK: (36.0, 42.0, 170.0, 100.0), MENU: (38.0, 38.0, 150.0, 100.0)}
 # Segoe Fluent Icons (Windows 11), then the older set with the same codes.
-_ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a", "send": "\ue724", "back": "\ue72b",
+_ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a", "send": "\ue724", "back": "\ue72b", "close": "\ue711",
           "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "volume": "\ue767", "muted": "\ue74f"}
 _STYLE = """
 QSlider::groove:horizontal{height:6px;border-radius:3px;background:rgba(255,255,255,46)}
@@ -155,7 +157,7 @@ def _ramp(t: float, start: float, length: float) -> float:
 
 
 class DesktopIsland(Island):
-    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions):
+    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob):
         super().__init__()
         # Before the window flags: Windows reads this only when the window is created.
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -188,6 +190,9 @@ class DesktopIsland(Island):
         self._latest: Letter | None = None
         self._letters: dict[str, list[str]] = {}  # the latest messages of each conversation
         self._make_ideas, self._ideas = make_ideas, []
+        self._make_chat, self._chat_job, self._balloon = make_chat, None, None
+        self._spoken = self._said_here = ""
+        self._before = 0  # the window that had the keyboard before the chat
         self._ends_at, self._timer_left = None, None  # running, or paused with this much left
         self._download = None
         self._events, self._told = [], set()
@@ -349,8 +354,18 @@ class DesktopIsland(Island):
         self.hear_btn = touch(_ICONS["volume"], "Ouvir a mensagem", self._hear_letter, "pill", size=15)
         self.hear_btn.setParent(self.reply_page)
         self.hear_btn.setGeometry(int(wide) - 24 - 44, 18, 44, 40)
+        self.chat = Conversation(self, int(wide), int(_SIZES[CHAT][1]), 100)
+        self.chat.move(int((self.width() - wide) / 2), TOP)
+        self.chat.asked.connect(self._ask_chat)
+        self.chat.left.connect(lambda: self.go(IDLE))
+        self.chat_talk = touch(_ICONS["talk"], "Falar com a ilha", lambda: self.talk(), "bare", size=18)
+        self.chat_send = touch(_ICONS["send"], "Enviar", self.chat.send, "bare", size=18)
+        self.chat_close = touch(_ICONS["close"], "Fechar o chat", lambda: self.go(IDLE), "bare", size=12)
+        for button, x, y in ((self.chat_talk, 112, 220), (self.chat_send, 68, 220), (self.chat_close, 54, 12)):
+            button.setParent(self.chat)
+            button.setGeometry(int(wide) - x, y, 40, 40)
         self._pages, self._fades = {MENU: self.menu, TIMER: self.timer_page, CALL: self.call_page, AGENT: self.agent_page,
-                                    REPLY: self.reply_page}, {}
+                                    REPLY: self.reply_page, CHAT: self.chat}, {}
         for page in self._pages.values():
             effect = QGraphicsOpacityEffect(page, opacity=0.0)
             page.setGraphicsEffect(effect)
@@ -489,6 +504,7 @@ class DesktopIsland(Island):
         if self.state != state or state == NOTICE:
             self._old = self._scene()  # drawn fading out under the new one
         self.state = state
+        self._take_keyboard(state == CHAT)
         if state in PAGES:
             self._reveal.start()
         else:
@@ -864,6 +880,8 @@ class DesktopIsland(Island):
             page.raise_()
             self._clip_menu()
             self._fade_to(page, 1.0, 170)
+            if self.state == CHAT:
+                self.chat.line.setFocus()
 
     def _fade_to(self, page: QWidget, opacity: float, duration: int) -> None:
         effect, fade = self._fades[page]
@@ -937,6 +955,63 @@ class DesktopIsland(Island):
         self._latest = Letter(app, who, text)
         while len(self._letters) > 20:
             self._letters.pop(next(iter(self._letters)))
+
+    # ---- the written conversation ----
+    def _take_keyboard(self, wanted: bool) -> None:
+        """The island never takes the keyboard from the program in use, except to type in the chat."""
+        window = self.windowHandle()
+        if window is None or wanted != bool(window.flags() & Qt.WindowDoesNotAcceptFocus):
+            return
+        if wanted:
+            self._before = controls.window_in_front()
+            window.setFlag(Qt.WindowDoesNotAcceptFocus, False)
+            window.requestActivate()
+        else:
+            had = window.isActive()
+            window.setFlag(Qt.WindowDoesNotAcceptFocus, True)
+            if had and self._before:
+                controls.bring_back(self._before)
+
+    def open_chat(self) -> None:
+        self.go(CHAT)
+        if not self.underMouse():
+            self._close_menu.start(30000)
+
+    def _ask_chat(self, text: str) -> None:
+        if self._listening():
+            return  # what was typed stays there
+        self.chat.line.clear()
+        self.chat.add(text, True)
+        self._balloon, self._said_here = self.chat.add("Pensando…", False), ""
+        self._heard, self._again = f"“{text}”", False
+        job = self._voice = self._chat_job = self._make_chat(text)
+        job.working.connect(self._chat_works)
+        job.saying.connect(self._chat_says)
+        job.timer.connect(self.start_timer)
+        job.finished_job.connect(self._chat_answered)
+        job.finished.connect(self._voice_gone)
+        job.start()
+
+    def _chat_works(self, step: str) -> None:
+        """Out of the way while the PC is being controlled."""
+        self._say(step)
+        if self.state == CHAT:
+            self.go(BUSY)
+
+    def _chat_says(self, sentence: str) -> None:
+        self._said_here = f"{self._said_here} {sentence}".strip()
+        self.chat.write(self._balloon, self._said_here)
+
+    def _chat_answered(self, ok: bool, text: str) -> None:
+        if self._voice.paused:
+            text = "Pausei porque o mouse ou o teclado foi usado. Escreva “continue” para eu seguir."
+        self.chat.write(self._balloon, text)
+        if self._again:
+            return  # _voice_gone starts listening
+        if self.state == BUSY:
+            self.open_chat()
+        elif self.state != CHAT:
+            self.notify(Notice("A ilha respondeu", text, None, _ICONS["chat"], _BLUE, action=self.open_chat))
 
     # ---- answering a message ----
     def open_letter(self, letter: Letter) -> None:
@@ -1598,6 +1673,8 @@ class DesktopIsland(Island):
             self._paint_agent(p, w)
         elif state == REPLY:
             self._paint_reply(p, w)
+        elif state == CHAT:
+            pass  # its own widgets show everything
         elif state == TRACK:
             self._paint_names(p, song, w, 124 if self._wide else 84, 19)
         elif state == MENU:
@@ -1693,13 +1770,15 @@ class DesktopIsland(Island):
             self._place_dot()
             self._animate(_SIZES[self.state])
         elif self.state in PAGES:
-            self._close_menu.start(8000 if self.state == REPLY else 900)
+            self._close_menu.start({REPLY: 8000, CHAT: 30000}.get(self.state, 900))
         elif self.state == NOTICE:
             self._collapse.start(1500)
 
     def _left(self) -> None:
         if self.slider.isSliderDown():
             self._close_menu.start(900)
+        elif self.state == CHAT and (self.chat.line.text() or self._listening()):
+            self._close_menu.start(30000)
         elif self.state in PAGES:
             self.go(IDLE)
 
@@ -1755,7 +1834,7 @@ class DesktopIsland(Island):
             menu.exec(event.globalPosition().toPoint())
         elif event.button() == Qt.LeftButton:
             if name := self._is_dot(event.position()):
-                {"chat": self.talk, "call": lambda: self.go(CALL), "agent": self.show_agent}[name]()
+                {"chat": self.open_chat, "call": lambda: self.go(CALL), "agent": self.show_agent}[name]()
             elif self.state == AGENT and self._press_line(event.position()):
                 pass
             elif self.state in RESTING:
@@ -1880,6 +1959,7 @@ class DesktopIsland(Island):
             return
         self._levels = self._shown = [0.0] * len(self._levels)
         self._again = False
+        self._spoken = ""
         self._voice = make()
         self._voice.ready.connect(lambda: self._say("Pode falar"))
         self._voice.level.connect(self._hear)
@@ -1925,6 +2005,7 @@ class DesktopIsland(Island):
             return
         self.go(WORKING)
         self._heard = f"“{text}”"
+        self._spoken = text
         self._say("Pensando…")
 
     def _voice_gone(self) -> None:
@@ -1939,6 +2020,10 @@ class DesktopIsland(Island):
             self._hush()
         if paused:
             text = "Pausei porque o mouse ou o teclado foi usado."
+        if self._spoken:  # what was said aloud is in the chat too
+            self.chat.add(self._spoken, True)
+            self.chat.add(text, False)
+            self._spoken = ""
         self._show_answer(ok, text, paused)
 
     def _show_answer(self, ok: bool, text: str, paused: bool = False, reply=None) -> None:

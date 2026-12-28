@@ -17,6 +17,14 @@ def press_media_key(key: int) -> None:
         ctypes.windll.user32.keybd_event(key, 0, flags, 0)
 
 
+def window_in_front() -> int:
+    return ctypes.windll.user32.GetForegroundWindow() or 0
+
+
+def bring_back(window: int) -> None:
+    ctypes.windll.user32.SetForegroundWindow(c_void_p(window))
+
+
 def full_screen_app_running() -> bool:
     state = c_int()
     ok = ctypes.windll.shell32.SHQueryUserNotificationState(byref(state)) == 0

@@ -297,6 +297,8 @@ def control_failed(event: dict) -> bool:
             and any(m.get("name") == "deskdive" and m.get("status") == "failed" for m in event.get("mcp_servers", [])))
 
 
+TYPED_NOTE = ("\n\n[Este pedido foi digitado no chat da ilha, então está escrito como a pessoa quis, e a resposta será lida na "
+              "tela, não falada. Se a pergunta pedir, responda com mais de duas frases, até umas dez linhas, em texto simples.]")
 BUSY_NOTE = ("\n\n[O controle do PC está sendo usado por outro programa, por exemplo outra janela do Claude, e não está disponível "
              "agora. Se o pedido depender dele, diga isso.]")
 
@@ -339,6 +341,7 @@ class VoiceJob(QThread):
     _did = ""  # what was opened here, which Claude does not know about
     timers = True  # "timer de 5 minutos" is handled here, without asking anyone
     prepares = True  # Claude starts while the person is still talking
+    typed = False  # the given text was typed by the person just now
 
     def __init__(self, text: str | None = None):
         """With text, nothing is recorded: it is the request itself."""
@@ -394,19 +397,24 @@ class VoiceJob(QThread):
             raise VoiceError("Não ouvi nada. Tente de novo")
         if not self._given:
             self.heard.emit(text)
-            if self.timers:
-                if seconds := timer_request(text):
-                    self.timer.emit(seconds)
-                    return True, "Timer iniciado"
-                if simple := simple_request(text):
-                    try:
-                        os.startfile(simple[0])
-                    except OSError:
-                        logging.warning("could not be opened here; asking Claude")
-                    else:
-                        VoiceJob._did = text
-                        return True, simple[1]
+        if self.timers and (not self._given or self.typed) and (done := self._at_once(text)):
+            return True, done
         return self.ask(text)
+
+    def _at_once(self, text: str) -> str | None:
+        """What needs nobody's help."""
+        if seconds := timer_request(text):
+            self.timer.emit(seconds)
+            return "Timer iniciado"
+        if simple := simple_request(text):
+            try:
+                os.startfile(simple[0])
+            except OSError:
+                logging.warning("could not be opened here; asking Claude")
+            else:
+                VoiceJob._did = text
+                return simple[1]
+        return None
 
     def _transcribe_early(self, audio: list) -> None:
         """At the first pause: if the person has finished, the text is already on its way."""
@@ -512,7 +520,10 @@ class VoiceJob(QThread):
                 raise self._start_error
         else:
             self._start()
-        if not self._given and (apps := mentioned_apps(text)):
+        apps = mentioned_apps(text) if not self._given or self.typed else {}
+        if self.typed:
+            text += TYPED_NOTE
+        if apps:
             text += "\n\n[Programas deste PC, para launch_app: " + json.dumps(apps, ensure_ascii=False) + "]"
         if VoiceJob._did:
             text += f"\n\n[Pouco antes, a própria ilha já atendeu este pedido: {VoiceJob._did}]"
@@ -574,3 +585,8 @@ class VoiceJob(QThread):
                 self.working.emit(step)
         self._process.wait()
         return None
+
+
+class ChatJob(VoiceJob):
+    """The same requests, typed in the island's chat."""
+    typed = True
