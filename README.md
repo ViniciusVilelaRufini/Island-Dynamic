@@ -47,8 +47,15 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 - **Modo foco:** um timer em que os avisos da ilha ficam guardados para depois. Os do próprio Windows continuam.
 - **Texto selecionado:** traduz, resume ou explica o texto marcado em outro programa.
 - **Seus botões:** escolha quais aparecem e em que ordem, e crie atalhos para programas e sites.
+- **Bandeja de arquivos:** arraste um arquivo até a ilha para deixar guardado e depois arraste para outra pasta, um e-mail ou uma conversa.
+- **Copiados há pouco:** os últimos textos, imagens e arquivos que você copiou. Clique em um para usar de novo.
+- **Capturar parte da tela:** marque um pedaço da tela e a IA copia o texto, explica ou traduz.
+- **Próxima reunião:** contagem regressiva na ilha e um botão **Entrar** para o Google Meet, o Teams ou o Zoom.
+- **Meu PC:** processador, memória, disco, bateria e aparelhos Bluetooth.
+- **Downloads e cópias:** uma barrinha na ilha. Nas cópias do Windows ela mostra a porcentagem; nos downloads, quanto já baixou.
+- **Botão •••:** no menu, mostra todas as funções que não estão na fileira principal.
 - **Cores e plugins:** mude a cor da ilha e crie as suas próprias funções.
-- **Também:** timer, downloads, próximo compromisso, volume e bloqueio da tela.
+- **Também:** timer, volume e bloqueio da tela.
 - **Teste de rosto:** reconhecimento pela webcam, no estilo Face ID.
 
 Dá para mudar a ilha de lugar: arraste ou escolha o lugar nos Ajustes.
@@ -98,9 +105,29 @@ Para sugerir, a ilha manda ao Claude, pela sua conta, o nome da conversa e as ú
 ![Resumo do dia no chat](docs/imagens/resumo.png)
 ![Ilha na cor vinho](docs/imagens/cores.png)
 
+**Bandeja de arquivos e copiados há pouco**
+
+![Arquivos guardados na ilha](docs/imagens/bandeja.png)
+![Lista do que foi copiado](docs/imagens/copiados.png)
+
+**Capturar parte da tela**
+
+![Pedaço da tela marcado, com as opções](docs/imagens/capturar.png)
+
+**Agenda, Meu PC e cópias**
+
+![Contagem regressiva na ilha pequena](docs/imagens/contagem.png)
+![Próxima reunião com o botão Entrar](docs/imagens/agenda.png)
+![Processador, memória, disco e aparelhos](docs/imagens/pc.png)
+![Porcentagem de uma cópia de arquivos](docs/imagens/copiando.png)
+
+**Botão •••**
+
+![Todas as outras funções](docs/imagens/mais.png)
+
 **Ajustes**
 
-Clique com o botão direito na ilha. Cor, lugar na tela, botões, voz, foco, plugins e contas ficam no mesmo lugar.
+Clique com o botão direito na ilha. Cor, lugar na tela, botões, voz, foco, plugins, contas e ferramentas ficam no mesmo lugar.
 
 ![Tela de Ajustes, na página Aparência](docs/imagens/ajustes.png)
 
@@ -166,6 +193,9 @@ A primeira linha é o nome que aparece na lista. O plugin pode usar:
 - **WhatsApp:** a ilha lê a notificação do Windows e mostra na tela. Se você clicar nela, o nome da conversa e as últimas mensagens recebidas vão para o Claude sugerir respostas. A ilha não guarda essas mensagens nem as fotos em arquivo. A foto é baixada do servidor do WhatsApp, pelo endereço que vem na notificação.
 - **Resumo do dia:** ao clicar nele, a agenda de hoje, as mensagens que a ilha viu nas últimas 24 horas e os e-mails não lidos vão para o Claude.
 - **Texto selecionado:** só é copiado e enviado ao Claude quando você escolhe a ação.
+- **Capturar parte da tela:** a imagem do pedaço marcado só vai para o Claude quando você escolhe **Copiar o texto**, **Explicar** ou **Traduzir**. Nada é salvo em arquivo pela ilha.
+- **Copiados há pouco:** fica só na memória, some quando a ilha fecha e não é enviado a ninguém. O que os gerenciadores de senhas marcam como secreto não entra, mas uma senha copiada de um texto comum entra. Dá para desligar em **Ajustes → Ferramentas**.
+- **Bandeja:** guarda só o endereço dos arquivos. Eles continuam onde estavam, e o que você arrasta para fora é uma cópia.
 - **Atalho Ctrl + Windows:** só verifica se as teclas estão apertadas naquele instante. O que você digita não é lido nem guardado.
 
 A IA pode errar. Quando ela usa o computador, o [DeskDive](https://github.com/lymvista/DeskDive) pede confirmação em ações delicadas e para se você mexer no mouse. Não use para compras, senhas ou dados de banco.

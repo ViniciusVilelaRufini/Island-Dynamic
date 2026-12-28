@@ -22,6 +22,7 @@ INSIDE = WIDTH - LEFT - 64  # width of the cards
 # key, name, symbol (Segoe Fluent Icons), colour of its tile
 PAGES = (("aparencia", "Aparência", "\ue790", "#bf5af2"), ("botoes", "Botões", "\uf0e2", "#0a84ff"), ("voz", "Voz", "\ue720", "#ff375f"),
          ("foco", "Foco e avisos", "\ue708", "#5e5ce6"), ("plugins", "Plugins", "\uea86", "#ff9f0a"), ("contas", "Contas", "\ue77b", "#30b158"),
+         ("ferramentas", "Ferramentas", "\uec7a", "#64b5ff"),
          ("acoes", "Ações rápidas", "\ue945", "#ffb800"), ("sobre", "Sobre", "\ue946", "#8e8e93"))
 _VOICES = {"Dora": "A mais natural. Funciona sem internet", "Maria": "A voz feminina do Windows", "Daniel": "A voz masculina do Windows"}
 _SCROLL = """QScrollArea, QScrollArea > QWidget > QWidget {background: transparent; border: none}
@@ -586,6 +587,15 @@ class Settings(QWidget):
 
     def _contas(self):
         yield self.accounts
+
+    def _ferramentas(self):
+        do = lambda action: lambda: self._leave(action)
+        yield label("Elas também ficam no botão ••• do menu da ilha.")
+        yield Card(Row("Capturar parte da tela", "Copia o texto, explica ou traduz o que você marcar", action=do(self._island.capture), symbol="\uf407", color="#ff375f"),
+                   Row("Bandeja de arquivos", "Arraste arquivos até a ilha e pegue depois", action=do(lambda: self._island.go("tray")), symbol="\uf12b", color="#0a84ff"),
+                   Row("Meu PC", "Processador, memória, disco, bateria e aparelhos Bluetooth", action=do(lambda: self._island.go("pc")), symbol="\ue9d9", color="#30b158"),
+                   Row("Copiados há pouco", "Fica só na memória e some quando a ilha fecha", Switch("Guardar o histórico do que copio", self._island.copies.on, self._island.use_copies),
+                       action=do(lambda: self._island.go("copies")), symbol="\ue81c", color="#5e5ce6"))
 
     def _acoes(self):
         do = lambda action: lambda: self._leave(action)

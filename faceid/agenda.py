@@ -4,6 +4,7 @@ The address works like a password: it is kept encrypted for this Windows user an
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
 import threading
@@ -25,6 +26,27 @@ class Event:
     title: str
     start: datetime  # with time zone
     place: str = ""
+    link: str = ""  # where its video call is
+
+
+# Only the known video call sites: anybody can write any address in an invitation.
+_CALL = re.compile(r"https://(?:meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}\b|teams\.(?:microsoft|live)\.com/(?:l/meetup-join|meet)/[^\s<>\"'\\;,]+"
+                   r"|(?:[\w-]+\.)*zoom\.us/(?:j|my|w)/[^\s<>\"'\\;,]+)", re.I)
+_SITES = {"meet.google.com": "Google Meet", "teams.": "Microsoft Teams", "zoom.us": "Zoom"}
+STARTED = timedelta(minutes=15)  # an appointment is still shown this long after its start
+
+
+def call_in(*texts: str) -> str:
+    for text in texts:
+        if found := _CALL.search(html.unescape(text)):
+            return found[0].rstrip(").>")
+    return ""
+
+
+def where(e: Event) -> str:
+    """The place, or the name of the site when it is only an address."""
+    site = next((name for part, name in _SITES.items() if part in e.link), "")
+    return site if not e.place or "://" in e.place else e.place
 
 
 def save_address(address: str) -> None:
@@ -113,7 +135,9 @@ def upcoming(ics: str, now: datetime, ahead: timedelta = timedelta(hours=24)) ->
                     continue
                 if now <= s <= now + ahead:
                     found.append(Event(_text(f.get("SUMMARY", [("", "Compromisso")])[0][1]) or "Compromisso",
-                                       s, _text(f.get("LOCATION", [("", "")])[0][1])))
+                                       s, _text(f.get("LOCATION", [("", "")])[0][1]),
+                                       call_in(*(_text(f[k][0][1]) for k in ("X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL",
+                                                                             "LOCATION", "URL", "DESCRIPTION") if k in f))))
         except (ValueError, KeyError):
             continue  # one unreadable entry must not hide the others
     return sorted(set(found), key=lambda e: (e.start, e.title))
@@ -144,7 +168,7 @@ class Agenda(QThread):
                         text = answer.read(LIMIT).decode("utf-8", "replace")
                     if "BEGIN:VCALENDAR" not in text[:2000]:
                         raise ValueError
-                    self.loaded.emit(upcoming(text, datetime.now(tz.tzlocal())))
+                    self.loaded.emit(upcoming(text, datetime.now(tz.tzlocal()) - STARTED, timedelta(hours=24) + STARTED))
                 except (OSError, ValueError) as e:
                     logging.warning("calendar not read: %s", type(e).__name__)  # never the address
                     self.loaded.emit(None)

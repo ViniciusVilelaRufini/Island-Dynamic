@@ -210,7 +210,8 @@ class Tunes(People):
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
-        self.empty = ""
+        self.empty, self.plays = "", True  # what a click does: play, or something else
+        self.symbols: dict[str, str] = {}
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -242,11 +243,11 @@ class Tunes(People):
                 p.drawImage(box, self.photos[cover])
             p.restore()
             if cover not in self.photos:
-                write(box, "♪", 17, 150, flags=Qt.AlignCenter)
+                write(box, self.symbols.get(cover, "♪"), 17, 150, flags=Qt.AlignCenter)
             room = wide - 60 - (44 if length else 0)
             write(QRectF(53, y + 6, room, 18), name, 13, 255, QFont.DemiBold)
             write(QRectF(53, y + 24, room, 18), about, 12, 160)
-            if over:
+            if over and self.plays:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor("#f5f5f7"))
                 x, middle = wide - 24, y + self.ROW / 2

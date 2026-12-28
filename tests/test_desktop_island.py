@@ -71,9 +71,9 @@ class FakeWriter(QObject):
     done = Signal(bool, str)
     made = []
 
-    def __init__(self, rules, text):
+    def __init__(self, rules, text, picture=None):
         super().__init__()
-        self.rules, self.text = rules, text
+        self.rules, self.text, self.picture = rules, text, picture
         FakeWriter.made.append(self)
 
     def start(self): pass
@@ -102,6 +102,8 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "POSITION", tmp_path / "posicao.json")
     monkeypatch.setattr(desktop.temas, "STORE", tmp_path / "tema.txt")
     monkeypatch.setattr(desktop.botoes, "STORE", tmp_path / "botoes.json")
+    monkeypatch.setattr(desktop.extras.copias, "OFF", tmp_path / "sem_copias")
+    monkeypatch.setattr("faceid.bandeja.STORE", tmp_path / "bandeja.json")
     for name in ("TOLD", "OFF"):
         monkeypatch.setattr(desktop.resumo, name, tmp_path / name)
     monkeypatch.setattr(desktop.plugins, "FOLDER", tmp_path / "plugins")

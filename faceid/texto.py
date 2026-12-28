@@ -2,7 +2,9 @@
 Also takes the text selected in the program in use."""
 from __future__ import annotations
 
+import base64
 import ctypes
+import json
 import logging
 import os
 import subprocess
@@ -32,18 +34,37 @@ _NO_COPY = {"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "con
             "antigravity ide.exe", "windsurf.exe"}
 
 
-def write(rules: str, text: str, started=lambda process: None) -> str:
-    """Claude's answer. Raises VoiceError with a text for the person."""
+def _said(lines: str) -> str:
+    """The answer among the events that Claude Code prints when it receives a picture."""
+    for line in lines.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            return "" if event.get("is_error") else str(event.get("result") or "").strip()
+    return ""
+
+
+def write(rules: str, text: str, started=lambda process: None, picture: bytes | None = None) -> str:
+    """Claude's answer about the text, or about a PNG picture. Raises VoiceError with a text for the person."""
     WORK.mkdir(parents=True, exist_ok=True)
     process = None
     try:
         process = subprocess.Popen(
             [claude_exe(), "-p", "--model", "haiku", "--system-prompt", rules, "--tools", "", "--strict-mcp-config",
-             "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--output-format", "text"],
+             "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", *(["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] if picture else ["--output-format", "text"])],
             cwd=WORK, env=clean_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
         started(process)
-        answer = process.communicate(text[:MOST], timeout=LIMIT)[0].strip()
+        text = text[:MOST]
+        if picture:
+            text = json.dumps({"type": "user", "message": {"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(picture).decode()}},
+                {"type": "text", "text": text}]}}) + "\n"
+        answer = process.communicate(text, timeout=LIMIT)[0].strip()
+        if picture:
+            answer = _said(answer)
     except (OSError, subprocess.TimeoutExpired):
         if process:
             process.kill()
@@ -56,10 +77,10 @@ def write(rules: str, text: str, started=lambda process: None) -> str:
 class Writer(QThread):
     done = Signal(bool, str)
 
-    def __init__(self, rules: str, text):
+    def __init__(self, rules: str, text, picture: bytes | None = None):
         """text: a string, or what gives (text for Claude, answer to use without Claude)."""
         super().__init__()
-        self.rules, self.text = rules, text
+        self.rules, self.text, self.picture = rules, text, picture
         self._stop, self._process = threading.Event(), None
 
     def cancel(self) -> None:
@@ -76,7 +97,7 @@ class Writer(QThread):
         plain = ""
         try:
             text, plain = self.text() if callable(self.text) else (self.text, "")
-            answer = True, write(self.rules, text, self._started) if text else plain
+            answer = True, write(self.rules, text, self._started, self.picture) if text else plain
         except VoiceError as e:
             answer = bool(plain), plain or str(e)
         except Exception as e:

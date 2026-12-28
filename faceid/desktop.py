@@ -32,7 +32,7 @@ from face_hello import config
 from . import system_controls as controls
 from .demo import Worker
 from .island import FAILED, IDLE, SCANNING, SUCCESS, Island
-from . import agenda, botoes, gmail, icons, plugins, resumo, speech, temas, texto, voice
+from . import agenda, botoes, copias, extras, gmail, icons, plugins, resumo, speech, temas, texto, voice
 from .antigravity import APP as ANTIGRAVITY, Antigravity, Dictation
 from .atalho import Shortcut
 from .ajustes import Settings
@@ -41,7 +41,9 @@ from .claude_code import APP as CLAUDE, ClaudeCode, Session
 from .discord import Call, Discord, valid_id
 from .downloads import Downloads, size_text
 from .conversa import Conversation, People, Tunes, paint_person
+from .extras import COPIES, MEET, MORE, PC, TRAY, Extras
 from .fotos import Photo
+from .monitor import Monitor
 from .respostas import Suggestions, order
 from . import spotify
 from .media import Media, Song, accent
@@ -58,11 +60,11 @@ REPLY = "reply"  # a message, and what to answer
 CHAT = "chat"  # the written conversation with the island
 CHATS = "chats"  # what people wrote on WhatsApp
 TUNES = "tunes"  # Spotify's playlists and next songs
-PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES)
+PAGES = (MENU, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES, TRAY, COPIES, PC, MEET, MORE)
 DISCORD, DEVELOPERS = "com.squirrel.Discord.Discord", "https://discord.com/developers/applications"
 LISTENING, WORKING, BUSY, ANSWER = "listening", "working", "busy", "answer"
 VOICE = (LISTENING, WORKING, BUSY, ANSWER)
-STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, REPLY, CHAT, CHATS, TUNES, WAITING, ANSWER)  # nothing moves once the capsule settles
+STILL = PAGES + (IDLE, MUSIC, TRACK, NOTICE, WAITING, ANSWER)  # nothing moves once the capsule settles
 TOP = 4
 POSITION = config.DATA_DIR / "posicao.json"
 NO_SHORTCUT = config.DATA_DIR / "sem_atalho"  # exists when Ctrl + Windows was turned off
@@ -79,7 +81,7 @@ _ANSWER_MARGIN = 84
 _LINE, _LINES = 42.0, 3  # each session in the panel, and how many are seen at once
 _SIZES = {IDLE: (116.0, 30.0, 15.0), MENU: _PANEL, MUSIC: (196.0, 34.0, 17.0), TRACK: (344.0, 84.0, 30.0),
           NOTICE: (344.0, 84.0, 30.0), TIMER: (590.0, 80.0, 40.0), CALL: (640.0, 132.0, 40.0), AGENT: (640.0, 172.0, 40.0), REPLY: (640.0, 226.0, 40.0), CHAT: (640.0, 276.0, 40.0), CHATS: (700.0, 276.0, 40.0), TUNES: (700.0, 276.0, 40.0), LISTENING: (320.0, 96.0, 38.0),
-          WORKING: (460.0, 104.0, 36.0), BUSY: (268.0, 38.0, 19.0)}
+          WORKING: (460.0, 104.0, 36.0), BUSY: (268.0, 38.0, 19.0), **extras.SIZES}
 _HOVER = {IDLE: (132.0, 34.0, 17.0), MUSIC: (212.0, 38.0, 19.0)}
 # The cover travels between these places: from left, top, width, height, corner, opacity.
 _ART = {MUSIC: (7.0, 6.0, 22.0, 22.0, 6.0, 100.0), TRACK: (14.0, 14.0, 56.0, 56.0, 13.0, 100.0),
@@ -90,7 +92,7 @@ _VIDEO = {MUSIC: (7.0, 6.0, 36.0, 22.0, 6.0, 100.0), TRACK: (14.0, 14.0, 96.0, 5
 _BARS = {MUSIC: (21.0, 17.0, 100.0, 100.0), TRACK: (36.0, 42.0, 170.0, 100.0), MENU: (38.0, 38.0, 150.0, 100.0)}
 # Segoe Fluent Icons (Windows 11), then the older set with the same codes.
 _ICONS = {"lock": "\ue72e", "previous": "\uf8ac", "play": "\uf5b0", "pause": "\uf8ae", "next": "\uf8ad", "talk": "\ue720", "mic_off": "\uf781", "ears": "\ue7f6", "leave": "\ue778", "write": "\ue70f", "open": "\ue8a7", "stop": "\ue71a", "send": "\ue724", "back": "\ue72b", "close": "\ue711", "mail": "\ue715",
-          "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "focus": "\ue708", "day": "\ue706", "accounts": "\ue77b", "color": "\ue790", "site": "\ue774", "volume": "\ue767", "muted": "\ue74f"}
+          "chat": "\ue8bd", "timer": "\ue916", "download": "\ue896", "calendar": "\ue787", "focus": "\ue708", "day": "\ue706", "accounts": "\ue77b", "color": "\ue790", "site": "\ue774", "volume": "\ue767", "muted": "\ue74f", **extras.SYMBOLS}
 _STYLE = """
 QSlider::groove:horizontal{height:6px;border-radius:3px;background:rgba(255,255,255,46)}
 QSlider::sub-page:horizontal{border-radius:3px;background:#f5f5f7}
@@ -165,8 +167,8 @@ def _ramp(t: float, start: float, length: float) -> float:
     return x * x * (3 - 2 * x)
 
 
-class DesktopIsland(Island):
-    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer, make_photo=Photo, tunes=None):
+class DesktopIsland(Extras, Island):
+    def __init__(self, make_worker=lambda: Worker(0), make_voice=VoiceJob, speaker=None, media=None, downloads=None, calendar=None, discord=None, agent=None, claude=None, make_ideas=Suggestions, make_chat=voice.ChatJob, mail=None, make_answer=gmail.Answer, make_writer=texto.Writer, make_photo=Photo, tunes=None, monitor=None):
         super().__init__()
         # Before the window flags: Windows reads this only when the window is created.
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
@@ -180,7 +182,7 @@ class DesktopIsland(Island):
         self._art_at, self._bars_at = Spring((7.0, 5.0, 20.0, 20.0, 6.0, 0.0)), Spring((21.0, 15.0, 100.0, 0.0))
         # The round chat button beside the capsule: distance from its right edge, size, opacity.
         # On the other side, a second one while there is a Discord call; after the first, one while Antigravity works.
-        self._dots = {name: Spring((-15.0, 12.0, 0.0)) for name in ("agent", "chat", "call", "people")}
+        self._dots = {name: Spring((-15.0, 12.0, 0.0)) for name in ("agent", "chat", "call", "people", "tray")}
         self._dot_at, self._on_dot = self._dots["chat"], None
         self._call: Call | None = None
         self._job, self._job_step, self._busy = None, "", None  # our request to Antigravity; what it does by itself
@@ -235,6 +237,7 @@ class DesktopIsland(Island):
             speaker.level.connect(self._hear)
             speaker.done.connect(self._spoke)
         self._hint = ""
+        self._monitor = monitor
         self._build_menu()
         self._close_menu = QTimer(self, singleShot=True, interval=900, timeout=self._left)
         self._collapse = QTimer(self, singleShot=True, interval=2400, timeout=lambda: self.go(IDLE))
@@ -260,7 +263,7 @@ class DesktopIsland(Island):
         self._looking: str | None = None  # the Claude session opened in the panel
         self._first = 0  # the first line shown, when there are more than fit
         self._load_logo()
-        self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail, tunes) if x]
+        self._sources = [x for x in (media, downloads, calendar, discord, agent, claude, mail, tunes, monitor) if x]
         self._make_writer, self._make_photo = make_writer, make_photo
         self._mail, self._make_answer, self._answers = mail, make_answer, []
         if mail:
@@ -290,6 +293,9 @@ class DesktopIsland(Island):
         if downloads:
             downloads.progress.connect(self.download_changed)
             downloads.done.connect(self.download_done)
+            downloads.copies.connect(self.copy_changed)
+        if monitor:
+            monitor.read.connect(self.gauges.show_reading)
         if calendar:
             calendar.loaded.connect(self.events_loaded)
         for source in self._sources:
@@ -297,6 +303,7 @@ class DesktopIsland(Island):
 
     # ---- layout ----
     def _build_menu(self) -> None:
+        self._build_extras()
         self.menu = QWidget(self)
         self.menu.setGeometry(int((self.width() - _PANEL[0]) / 2), TOP, int(_PANEL[0]), int(_PANEL[1]))
         self.menu.setStyleSheet(_STYLE)
@@ -323,15 +330,21 @@ class DesktopIsland(Island):
         self.day_btn = touch(_ICONS["day"], "Resumo do dia", lambda: self.day_summary(), "round", "Resumo")
         self.accounts_btn = touch(_ICONS["accounts"], "Conectar contas", lambda: self.show_accounts(), "round", "Contas")
         self.color_btn = touch(_ICONS["color"], "Cor da ilha", lambda: self._pick_theme(), "round", "Cor")
+        self.tray_btn = touch(_ICONS["tray"], "Arquivos guardados na ilha", lambda: self.go(TRAY), "round", "Bandeja")
+        self.copies_btn = touch(_ICONS["copies"], "O que foi copiado há pouco", lambda: self.go(COPIES), "round", "Copiados")
+        self.pc_btn = touch(_ICONS["pc"], "Processador, memória, disco e bateria", lambda: self.go(PC), "round", "Meu PC")
+        self.shot_btn = touch(_ICONS["shot"], "Escolher uma parte da tela para ler ou explicar", lambda: self.capture(), "round", "Capturar")
+        self.more_btn = touch(_ICONS["more"], "Mais funções", lambda: self.go(MORE), "bare", size=18)
         self._buttons = {"timer": self.timer_btn, "agenda": self.agenda_btn, "discord": self.discord_btn, "spotify": self.spotify_btn,
                          botoes.TALK: self.talk_btn, "agent": self.agent_btn, "lock": self.lock_btn, "chat": self.chat_btn,
                          "people": self.people_btn, "focus": self.focus_btn, "day": self.day_btn, "accounts": self.accounts_btn,
-                         "color": self.color_btn}
+                         "color": self.color_btn, "tray": self.tray_btn, "copies": self.copies_btn, "pc": self.pc_btn,
+                         "shot": self.shot_btn}
         self._order, self._links = botoes.load(self._buttons)
         for key in self._links:
             self._make_link(key)
         self._player_row = (self.previous_btn, self.play_btn, self.next_btn)
-        for w in (*self._player_row, self.mute_btn, self.slider, *self._buttons.values()):
+        for w in (*self._player_row, self.mute_btn, self.slider, self.more_btn, *self._buttons.values()):
             w.setParent(self.menu)
         self._arrange()
         self.timer_page = QWidget(self)
@@ -449,7 +462,7 @@ class DesktopIsland(Island):
             button.setGeometry(int(wide) - x, 14, 38, 36)
         self._ask_next = QTimer(self, singleShot=True, interval=1500, timeout=lambda: self._spotify.refresh(False))
         self._pages, self._fades = {MENU: self.menu, TIMER: self.timer_page, CALL: self.call_page, AGENT: self.agent_page,
-                                    REPLY: self.reply_page, CHAT: self.chat, CHATS: self.chats_page, TUNES: self.tunes_page}, {}
+                                    REPLY: self.reply_page, CHAT: self.chat, CHATS: self.chats_page, TUNES: self.tunes_page, **self._new_pages}, {}
         for page in self._pages.values():
             effect = QGraphicsOpacityEffect(page, opacity=0.0)
             page.setGraphicsEffect(effect)
@@ -471,13 +484,28 @@ class DesktopIsland(Island):
             button.setVisible(song)
         sound = left + 150 if song else left
         self.mute_btn.setGeometry(sound, player + 7, 34, 34)
-        self.slider.setGeometry(sound + 38, player + 7, right - sound - 38, 34)
+        self.slider.setGeometry(sound + 38, player + 7, right - sound - 38 - 46, 34)
+        self.more_btn.setGeometry(right - 38, player + 4, 40, 40)
         row = [self._buttons[key] for key in self._order]
         wide = 56 * (len(row) - 1) + 80
         gap = min(26, (right - left - wide) // max(1, len(row) - 1))
         x = left + (right - left - wide - gap * (len(row) - 1)) // 2
-        for button in self._buttons.values():
-            button.setVisible(button in row)
+        rest = [button for button in self._buttons.values() if button not in row]
+        per_row = 8
+        lines = max(1, math.ceil(len(rest) / per_row))
+        _SIZES[MORE] = (_SIZES[MORE][0], 24.0 + 82 * lines + 6, 40.0)
+        self.more_page.resize(int(_SIZES[MORE][0]), int(_SIZES[MORE][1]))
+        for n, button in enumerate(rest):
+            line, place = divmod(n, per_row)
+            count = min(per_row, len(rest) - line * per_row)
+            if button.parent() is not self.more_page:
+                button.setParent(self.more_page)
+            button.setGeometry(int(_SIZES[MORE][0] / 2 + (place - count / 2) * 82 + 13), 20 + 82 * line, 56, 72)
+            button.show()
+        for button in row:
+            if button.parent() is not self.menu:
+                button.setParent(self.menu)
+            button.show()
         for button in row:
             main = button is self.talk_btn
             button.setGeometry(x, actions + (0 if main else 8), 80 if main else 56, 88 if main else 72)
@@ -594,6 +622,7 @@ class DesktopIsland(Island):
             self._old = self._scene()  # drawn fading out under the new one
         self.state = state
         self._take_keyboard(state in (CHAT, CHATS))
+        self._entered(state)
         if state in PAGES:
             self._reveal.start()
         else:
@@ -629,9 +658,9 @@ class DesktopIsland(Island):
             self._on_dot = None
         works = bool(self._agent_works() or self._claude_state() != "idle")
         for name, spring in self._dots.items():
-            if small and {"chat": True, "call": self._call, "agent": works, "people": self._unread}[name]:
+            if small and {"chat": True, "call": self._call, "agent": works, "people": self._unread, "tray": self.tray.paths}[name]:
                 size = _SIZES[self.state][1]
-                before = {"agent": 1, "people": 1 + works}.get(name, 0)
+                before = {"agent": 1, "people": 1 + works, "tray": int(self._call is not None)}.get(name, 0)
                 spring.target = (8 + size / 2 + (size + 8) * before, size + (5 if self._on_dot == name else 0), 100.0)
             else:
                 spring.target = (-15.0, 12.0, 0.0)
@@ -640,7 +669,7 @@ class DesktopIsland(Island):
         """Centre, from the middle of the capsule's top edge, and size."""
         away, size, _ = self._dots[name].value
         x = self._spring.value[0] / 2 + away
-        return QPointF(-x if name == "call" else x, _SIZES[self.state][1] / 2 if self.state in _HOVER else 15.0), size
+        return QPointF(-x if name in ("call", "tray") else x, _SIZES[self.state][1] / 2 if self.state in _HOVER else 15.0), size
 
     def _is_dot(self, position: QPointF) -> str | None:
         """Which round button is there, if any."""
@@ -692,12 +721,12 @@ class DesktopIsland(Island):
                 p.drawEllipse(centre + QPointF(size * 0.36, -size * 0.32), 5, 5)
             p.restore()
             return
-        logo = icons.of_app({"call": DISCORD, "agent": ANTIGRAVITY if self._agent_works() else CLAUDE}[name]) if name != "chat" else None
+        logo = icons.of_app({"call": DISCORD, "agent": ANTIGRAVITY if self._agent_works() else CLAUDE}[name]) if name not in ("chat", "tray") else None
         if logo:
             half = size / 2 - (3 if name == "call" else 7)
             self._paint_icon(p, logo, QRectF(centre.x() - half, centre.y() - half, half * 2, half * 2), half)
         else:
-            self._symbol(p, QRectF(centre.x() - 15, centre.y() - 14, 30, 30), _ICONS[{"chat": "chat", "call": "ears", "agent": "write"}[name]],
+            self._symbol(p, QRectF(centre.x() - 15, centre.y() - 14, 30, 30), _ICONS[{"chat": "chat", "tray": "tray", "call": "ears", "agent": "write"}[name]],
                          QColor(Qt.black) if bright and name == "chat" else QColor("#f5f5f7"), max(6, round(size * 0.48)))
         if name == "call" and self._call and self._call.muted:
             self._paint_muted(p, centre + QPointF(size * 0.36, size * 0.36), 6.5)
@@ -866,16 +895,36 @@ class DesktopIsland(Island):
         text = self._live_text()
         if not text:
             return
-        timer = self._timer_on()
-        color = _ORANGE if timer else _BLUE
+        kind = ("timer" if self._timer_on() else "calendar" if self._soon() is not None else "copying" if self._copied is not None
+                else "download")
+        color = {"timer": _ORANGE, "calendar": _RED_SOFT}.get(kind, _BLUE)
         if not self._song_live():
-            drop = 0 if timer else 2.5 * math.sin(t * 5)
-            self._symbol(p, QRectF(-w / 2 + 8, drop, 22, h), _ICONS["timer" if timer else "download"], color, 15)
-        p.setPen(QColor(color.red(), color.green(), color.blue(), 130 if self._timer_left is not None else 255))
+            drop = 2.5 * math.sin(t * 5) if kind == "download" else 0
+            self._symbol(p, QRectF(-w / 2 + 8, drop, 22, h), _ICONS[kind], color, 15)
+        p.setPen(QColor(color.red(), color.green(), color.blue(), 130 if kind == "timer" and self._timer_left is not None else 255))
         font = self._font(14, QFont.DemiBold)
         font.setFeature(QFont.Tag("tnum"), 1)  # digits of one width, so the text does not shake
         p.setFont(font)
         p.drawText(QRectF(0, 0, w / 2 - 14, h), Qt.AlignVCenter | Qt.AlignRight, text)
+        if kind in ("copying", "download") and not self._song_live():
+            self._paint_part(p, QRectF(-w / 2 + 38, h / 2 - 2, w - 38 - 24 - QFontMetrics(font).horizontalAdvance(text), 4), t, color)
+
+    def _paint_part(self, p: QPainter, bar: QRectF, t: float, color: QColor) -> None:
+        """How much of a copy is done. The size of a download is not known, so there a light only passes by."""
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 46))
+        p.drawRoundedRect(bar, 2, 2)
+        shape = QPainterPath()
+        shape.addRoundedRect(bar, 2, 2)
+        p.setClipPath(shape, Qt.IntersectClip)
+        p.setBrush(color)
+        if self._copied is not None:
+            p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(4.0, bar.width() * self._copied), 4), 2, 2)
+        else:
+            size = bar.width() * 0.4
+            p.drawRoundedRect(QRectF(bar.x() - size + (bar.width() + size) * (t * 0.7 % 1), bar.y(), size, 4), 2, 2)
+        p.restore()
 
     def _paint_notice(self, p: QPainter, n: Notice, t: float, w: float) -> None:
         pop = 1 + 0.28 * math.exp(-7 * t) * math.cos(13 * t)  # the icon lands with a small bounce
@@ -1025,12 +1074,16 @@ class DesktopIsland(Island):
         return self._timer_left if self._ends_at is None else self._ends_at - time.time()
 
     def _live(self) -> bool:
-        return self._song_live() or self._timer_on() or self._download is not None
+        return self._song_live() or self._timer_on() or self._soon() is not None or self._copied is not None or self._download is not None
 
     def _live_text(self) -> str:
         """What takes the place of the sound bars in the small capsule."""
         if self._timer_on():
             return clock(self._remaining())
+        if (soon := self._soon()) is not None:
+            return clock(soon)
+        if self._copied is not None:
+            return f"{self._copied:.0%}"
         return size_text(self._download[0]) if self._download else ""
 
     def _refresh(self) -> None:
@@ -1050,11 +1103,21 @@ class DesktopIsland(Island):
                 self.notify(Notice("Tempo esgotado", "O timer terminou", symbol=_ICONS["timer"], color=_ORANGE, seconds=20))
             self._refresh()
         self._tell_events()
+        soon = self._soon() is not None
+        if soon != self._was_soon:
+            self._was_soon = soon
+            self._refresh()
+        if self.state == MEET:
+            self._show_next()
         if not self._timer_on() and not self._events:
             self._second.stop()
         self.update()
 
     # ---- notices ----
+    @staticmethod
+    def _notice_of(title: str, text: str, symbol: str, color: QColor, action, seconds: float) -> Notice:
+        return Notice(title, text, symbol=symbol, color=color, action=action, seconds=seconds)
+
     def notify(self, notice: Notice, can_wait: bool = False) -> None:
         if can_wait and self._focus:
             self._held = self._held[-29:] + [notice]
@@ -1974,12 +2037,14 @@ class DesktopIsland(Island):
         self.notify(Notice(title, text, symbol=_ICONS["timer"], color=_ORANGE, action=show if held else None, seconds=20))
 
     # ---- texts and the day, written by Claude ----
-    def _write_in_chat(self, title: str, rules: str, text) -> None:
+    def _write_in_chat(self, title: str, rules: str, text, picture: bytes | None = None, then=lambda ok, answer: answer) -> None:
+        """picture: a PNG that Claude also sees. then: what is written instead of the answer."""
         self.chat.add(title, True)
         balloon = self.chat.add("Pensando…", False)
-        job = self._make_writer(rules, text)
+        job = self._make_writer(rules, text, picture) if picture else self._make_writer(rules, text)
 
         def done(ok: bool, answer: str) -> None:
+            answer = then(ok, answer)
             self.chat.write(balloon, answer)
             if self.state != CHAT:
                 self.notify(Notice(title, answer, None, _ICONS["chat"], _BLUE, action=self.open_chat))
@@ -1992,6 +2057,8 @@ class DesktopIsland(Island):
         """window: the program the person was using when the menu opened."""
         if window and controls.window_in_front() != window:
             controls.bring_back(window)
+        self.copies.quiet = True  # what is taken now was not copied by the person
+        QTimer.singleShot(1500, lambda: setattr(self.copies, "quiet", False))
         self._selection = texto.Selection(window)
 
         def taken(text: str) -> None:
@@ -2169,8 +2236,10 @@ class DesktopIsland(Island):
             for limit, text in ((0, "Começa agora"), (600, f"Começa em {max(1, round(left / 60))} min")):
                 if limit - 90 < left <= limit and (e, limit) not in self._told:
                     self._told.add((e, limit))
-                    self.notify(Notice(e.title, text + (f" · {e.place}" if e.place else ""),
-                                       symbol=_ICONS["calendar"], color=_RED_SOFT, seconds=12))
+                    place = agenda.where(e)
+                    self.notify(Notice(e.title, text + (f" · {place}" if place else "") + (" · Clique para entrar" if e.link else ""),
+                                       symbol=_ICONS["calendar"], color=_RED_SOFT, seconds=12,
+                                       action=(lambda e=e: self._enter_call(e.link)) if e.link else lambda: self.go(MEET)))
 
     def show_agenda(self) -> None:
         if self._agenda is None:
@@ -2179,12 +2248,7 @@ class DesktopIsland(Island):
             self.go(IDLE)
             self.ask_calendar()
             return
-        now = datetime.now().astimezone()
-        following = next((e for e in self._events if e.start >= now), None)
-        self.go(IDLE)
-        self.notify(Notice(following.title, agenda.day_name(following.start, now) + (f" · {following.place}" if following.place else ""),
-                           symbol=_ICONS["calendar"], color=_RED_SOFT) if following else
-                    Notice("Agenda livre", "Nada nas próximas 24 horas", symbol=_ICONS["calendar"], color=_RED_SOFT))
+        self.go(MEET)
 
     def ask_calendar(self) -> None:
         text, ok = QInputDialog.getText(
@@ -2214,7 +2278,7 @@ class DesktopIsland(Island):
         self._dance += ((1.0 if playing else 0.0) - self._dance) * min(1.0, passed * 7)
         t = now - self._t0
         calm = t > 0.5 and now - self._art_t0 > 0.5 and all(s.settled for s in springs) and self.state in STILL
-        moving = self.state == MUSIC and self._download is not None  # the arrow
+        moving = self.state == MUSIC and self._download is not None  # the arrow, and the light that passes by
         moving = moving or self._speaking or self.state in (MENU, CALL, AGENT) or self._dots["agent"].target[2] and self.state in _HOVER  # the light behind the voice button breathes
         if calm and not moving and (not playing and self._dance < 0.02 or self._bars_at.value[-1] < 1):
             self._timer.stop()
@@ -2274,6 +2338,8 @@ class DesktopIsland(Island):
             self._paint_chats(p, w)
         elif state == TUNES:
             self._paint_tunes(p, w)
+        elif state in extras.SIZES:
+            self._title(p, state, w)
         elif state == TRACK:
             self._paint_names(p, song, w, 124 if self._wide else 84, 19)
         elif state == MENU:
@@ -2369,7 +2435,7 @@ class DesktopIsland(Island):
             self._place_dot()
             self._animate(_SIZES[self.state])
         elif self.state in PAGES:
-            self._close_menu.start({REPLY: 8000, CHAT: 30000, CHATS: 30000, TUNES: 6000}.get(self.state, 900))
+            self._close_menu.start({REPLY: 8000, CHAT: 30000, CHATS: 30000, TUNES: 6000, TRAY: 2500, COPIES: 2500, PC: 2500, MEET: 2500}.get(self.state, 900))
         elif self.state == NOTICE:
             self._collapse.start(1500)
 
@@ -2414,7 +2480,7 @@ class DesktopIsland(Island):
             self.settings(window=controls.window_in_front())
         elif event.button() == Qt.LeftButton:
             if name := self._is_dot(event.position()):
-                {"chat": self.open_chat, "call": lambda: self.go(CALL), "agent": self.show_agent, "people": self.open_chats}[name]()
+                {"chat": self.open_chat, "call": lambda: self.go(CALL), "agent": self.show_agent, "people": self.open_chats, "tray": lambda: self.go(TRAY)}[name]()
             elif self.state == AGENT and self._press_line(event.position()):
                 pass
             elif self.state in RESTING:
@@ -2470,7 +2536,7 @@ class DesktopIsland(Island):
             self._voice.cancel()
 
     def _yield_to_full_screen(self) -> None:
-        if self.state in RESTING + (NOTICE,):
+        if self.state in RESTING + (NOTICE,) and not self._shot:
             self.setVisible(not controls.full_screen_app_running())
 
     # ---- actions ----
@@ -2721,7 +2787,7 @@ def main() -> None:
     logging.getLogger("faster_whisper").setLevel(logging.WARNING)
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
-    island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(), mail=gmail.Gmail(), tunes=spotify.Spotify(),
+    island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(), mail=gmail.Gmail(), tunes=spotify.Spotify(), monitor=Monitor(),
                            agent=Antigravity() if Antigravity.installed() else None)
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Ilha.Digital")  # not grouped with other Python programs
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("ilha.ico"))))
@@ -2733,6 +2799,7 @@ def main() -> None:
     island.show()
     if not NO_SHORTCUT.exists():
         island.keys.start()
+    island.copies.use(not copias.OFF.exists())
     QTimer.singleShot(600, island.introduce)
     welcomed = config.DATA_DIR / "contas.visto"
     if not welcomed.exists():  # the first time, show where to connect the accounts
