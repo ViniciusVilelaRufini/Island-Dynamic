@@ -51,7 +51,7 @@ Uma **ilha digital para o Windows 10 e 11**, no estilo da Dynamic Island: uma c�
 - **Também:** timer, downloads, próximo compromisso, volume e bloqueio da tela.
 - **Teste de rosto:** reconhecimento pela webcam, no estilo Face ID.
 
-Dá para mudar a ilha de lugar: arraste ou use o botão direito.
+Dá para mudar a ilha de lugar: arraste ou escolha o lugar nos Ajustes.
 
 ## Telas
 
@@ -98,11 +98,17 @@ Para sugerir, a ilha manda ao Claude, pela sua conta, o nome da conversa e as ú
 ![Resumo do dia no chat](docs/imagens/resumo.png)
 ![Ilha na cor vinho](docs/imagens/cores.png)
 
+**Ajustes**
+
+Clique com o botão direito na ilha. Cor, lugar na tela, botões, voz, foco, plugins e contas ficam no mesmo lugar.
+
+![Tela de Ajustes, na página Aparência](docs/imagens/ajustes.png)
+
 **Editar os botões**
 
-Clique com o botão direito na ilha → **Editar botões**. Arraste para mudar a ordem e clique para tirar ou colocar. Cabem 6, além do **Falar**. Em **Novo**, crie um atalho para um programa ou site.
+Clique com o botão direito na ilha → **Botões**. Arraste para mudar a ordem e clique para tirar ou colocar. Cabem 6, além do **Falar**. Em **Adicionar programa** ou **Adicionar site**, crie os seus atalhos.
 
-![Tela de editar botões](docs/imagens/editar.png)
+![Página de botões dos Ajustes](docs/imagens/editar.png)
 
 **Sessões do Claude Code e Antigravity**
 
@@ -110,9 +116,9 @@ Clique com o botão direito na ilha → **Editar botões**. Arraste para mudar a
 
 ## Conectar as contas
 
-![Janela de contas](docs/imagens/contas.png)
+![Página de contas dos Ajustes](docs/imagens/contas.png)
 
-A janela abre na primeira vez. Depois, use o botão direito na ilha → **Conectar contas**. Conecte só o que quiser.
+A janela abre na primeira vez. Depois, use o botão direito na ilha → **Contas**. Conecte só o que quiser.
 
 | Conta | Como conectar |
 |---|---|
@@ -127,7 +133,7 @@ O Antigravity e as sessões do Claude Code aparecem sozinhos, se estiverem no PC
 
 ## Criar um plugin
 
-Um plugin é um arquivo Python pequeno. Clique com o botão direito na ilha → **Plugins** → **Abrir a pasta de plugins** e crie, por exemplo, `ola.py`:
+Um plugin é um arquivo Python pequeno. Clique com o botão direito na ilha → **Plugins** → **Abrir a pasta** e crie, por exemplo, `ola.py`:
 
 ```python
 """Dizer olá"""
@@ -137,7 +143,7 @@ def executar(ilha):
     ilha.avisar("Olá!", "Meu primeiro plugin")
 ```
 
-A primeira linha é o nome que aparece no menu. O plugin pode usar:
+A primeira linha é o nome que aparece na lista. O plugin pode usar:
 
 | Função | O que faz |
 |---|---|

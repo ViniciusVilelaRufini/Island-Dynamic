@@ -1020,7 +1020,6 @@ def test_colours_stay_dark(rig):
     assert rig._skin.lightnessF() <= 0.21 and desktop.temas.load().name() == rig._skin.name()
     rig._set_theme(QColor("#000000"))
     assert rig._skin.name() == "#000000"
-    rig._options(0).deleteLater()
 
 
 def test_a_plugin_runs_only_after_it_is_allowed_and_again_when_it_changes(rig, monkeypatch):
@@ -1163,9 +1162,8 @@ def drag_button(widget, start, end):
 
 def test_editing_the_buttons(rig):
     from faceid import botoes
-    rig.edit_buttons()
-    rig._show_page()
-    e = rig.editor
+    rig.settings("botoes")
+    e = rig._settings.editor
     press = lambda key: QTest.mouseClick(e, Qt.LeftButton, pos=e.places()[key].toPoint())
     press("chat")
     assert "Cabem" in e.hint and "chat" not in rig._order  # full
@@ -1175,18 +1173,17 @@ def test_editing_the_buttons(rig):
     assert rig._order == ["timer", "agenda", "spotify", "talk", "agent", "lock", "chat"]
     drag_button(e, e.places()["chat"], e.places()["timer"])
     assert rig._order[0] == "chat"
-    drag_button(e, e.places()["lock"], QPointF(300, 230))
-    drag_button(e, e.places()["talk"], QPointF(300, 230))  # it can move, not leave
+    drag_button(e, e.places()["lock"], QPointF(300, 330))
+    drag_button(e, e.places()["talk"], QPointF(300, 330))  # it can move, not leave
     assert "lock" not in rig._order and "talk" in rig._order
     order, _ = botoes.load(rig._buttons)
     assert order == rig._order
-    rig.edit_done.click()
-    assert rig.state == MENU and not rig.lock_btn.isVisibleTo(rig.menu) and rig.chat_btn.isVisibleTo(rig.menu)
+    rig.open_menu()
+    assert not rig.lock_btn.isVisibleTo(rig.menu) and rig.chat_btn.isVisibleTo(rig.menu)
     row = [rig._buttons[k].geometry() for k in rig._order]
     assert all(a.right() < b.left() + 1 for a, b in zip(row, row[1:])) and row[-1].right() <= 728
-    rig.edit_buttons()
-    rig._show_page()
-    rig.edit_reset.click()
+    rig._buttons_changed(list(botoes.DEFAULT), True)
+    assert e.order == rig._order
     assert rig._order == list(botoes.DEFAULT)
 
 
@@ -1197,12 +1194,14 @@ def test_own_shortcuts(rig, monkeypatch):
     rig._buttons_changed([k for k in rig._order if k != "discord"])
     rig._add_link("Um site de nome comprido", "https://exemplo.com")
     assert rig._order[-1] == "link1" and botoes.load(rig._buttons)[1] == {"link1": ("Um site de nome comprido", "https://exemplo.com")}
-    rig.edit_buttons()
-    rig._show_page()
+    rig.open_menu()
     rig.grab()
+    rig.settings("botoes")
     rig._buttons["link1"].click()
     assert opened == ["https://exemplo.com"]
-    rig._remove_link("link1")
+    rig._buttons_changed([k for k in rig._order if k != "link1"], True)
+    e = rig._settings.editor
+    QTest.mouseClick(e, Qt.LeftButton, pos=(e.places()["link1"] + QPointF(-18, -17)).toPoint())
     assert "link1" not in rig._buttons and "link1" not in rig._order and not botoes.load(rig._buttons)[1]
 
 
@@ -1214,3 +1213,59 @@ def test_what_a_shortcut_may_open_and_a_broken_file(rig):
         botoes.STORE.write_text(text)
         order, links = botoes.load(rig._buttons)
         assert "talk" in order and not links
+
+
+def test_settings_window(rig, monkeypatch, tmp_path):
+    from faceid import ajustes
+    wrong = []
+    monkeypatch.setattr(desktop.sys, "unraisablehook", wrong.append)
+    monkeypatch.setattr(desktop.sys, "excepthook", lambda *a: wrong.append(a))
+    monkeypatch.setattr(desktop, "NO_SHORTCUT", tmp_path / "sem_atalho")
+    monkeypatch.setattr(ajustes.speech, "CHOICE", tmp_path / "fala.txt")
+    monkeypatch.setattr(ajustes.Accounts, "check", lambda self: None)
+    monkeypatch.setattr(desktop.controls, "window_in_front", lambda: 77)
+    QTest.mouseClick(rig, Qt.RightButton, pos=QPoint(rig.width() // 2, 16))
+    s = rig._settings
+    assert s.isVisible() and s.window_before == 77
+    app = QApplication.instance()
+    for key, *_ in ajustes.PAGES:
+        s.side.chosen.emit(key)
+        app.processEvents()
+        s.grab()
+        assert s.side.now == key and s._stack.currentWidget() is s._shown[key]
+    assert not wrong and s.editor.width() == s.accounts.width() == ajustes.INSIDE
+
+    s.open_page("aparencia")
+    app.processEvents()
+    colors, places = s._shown["aparencia"].findChild(ajustes.Colors), s._shown["aparencia"].findChild(ajustes.Places)
+    QTest.mouseClick(places, Qt.LeftButton, pos=places.spot(5).center().toPoint())
+    assert (rig._home.x(), rig._home.y()) == (1.0, 1.0)
+    QTest.mouseClick(colors, Qt.LeftButton, pos=colors.spot(2).toPoint())
+    assert rig._skin.name() == desktop.temas.readable(QColor(desktop.temas.THEMES["Azul-noite"])).name()
+
+    s.open_page("voz")
+    monkeypatch.setattr(rig, "keys", type("K", (), {"start": lambda s: rig.calls.append("on"), "stop": lambda s: rig.calls.append("off")})())
+    switch = s._shown["voz"].findChild(ajustes.Switch)
+    switch.click()
+    switch.click()
+    assert rig.calls[-2:] == ["off", "on"]
+    rows = s._shown["voz"].findChildren(ajustes.Row)
+    next(r for r in rows if r.title == "Sem voz")._action()
+    app.processEvents()
+    assert ajustes.speech.chosen() is None
+    assert [r.title for r in s._shown["voz"].findChildren(ajustes.Row) if r.mark] == ["Sem voz"]
+
+    s.open_page("foco")
+    next(b for b in s._shown["foco"].findChildren(desktop.TouchButton) if b.text() == "50 min").click()
+    assert rig._focus and not s.isVisible()
+
+
+def test_selected_text_goes_back_to_the_program(rig, monkeypatch):
+    from faceid import ajustes
+    back, used = [], []
+    monkeypatch.setattr(ajustes.controls, "bring_back", back.append)
+    monkeypatch.setattr(rig, "use_text", lambda action, window: used.append((action, window)))
+    rig.settings("acoes", 55)
+    rig._settings._use_text("Resumir")
+    QTest.qWait(260)
+    assert back == [55] and used == [("Resumir", 55)] and not rig._settings.isVisible()

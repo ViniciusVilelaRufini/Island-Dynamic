@@ -3,18 +3,19 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QWidget
 
 from face_hello import config
 
 STORE = config.DATA_DIR / "botoes.json"
-TALK, NEW = "talk", "+"
+TALK = "talk"
 DEFAULT = ("timer", "agenda", "discord", "spotify", TALK, "agent", "lock")
 MOST, MOST_LINKS = 7, 6
 
@@ -65,10 +66,9 @@ def save(order: list[str], links: dict) -> None:
 class Editor(QWidget):
     """The buttons in use above, the others below. Drag to change the order; click to take out or to put in."""
     changed = Signal(list)
-    new_wanted = Signal(QPointF)
     link_removed = Signal(str)
-    STEP, PER_ROW = 70, 10
-    TOP_ROW, FIRST_ROW, ROW = 84, 162, 66  # middle of the circles
+    STEP, PER_ROW, HEIGHT = 74, 8, 374
+    TOP_ROW, FIRST_ROW, ROW = 80, 204, 68  # middle of the circles
 
     def __init__(self, parent: QWidget, draw):
         super().__init__(parent)
@@ -84,6 +84,10 @@ class Editor(QWidget):
         self.hint = ""
         self._timer = QTimer(self, interval=8, timeout=self._step)
 
+    def say(self, hint: str) -> None:
+        self.hint = hint
+        self.update()
+
     def fill(self, order: list[str], names: dict[str, str], links) -> None:
         self.order, self.names, self.links = list(order), names, set(links)
         self.hint = ""
@@ -96,7 +100,7 @@ class Editor(QWidget):
         middle, found = self.width() / 2, {}
         for n, key in enumerate(self.order):
             found[key] = QPointF(middle + (n - (len(self.order) - 1) / 2) * 78, self.TOP_ROW)
-        spare = [k for k in self.names if k not in self.order] + ([NEW] if len(self.links) < MOST_LINKS else [])
+        spare = [k for k in self.names if k not in self.order]
         for n, key in enumerate(spare):
             line, place = divmod(n, self.PER_ROW)
             count = min(self.PER_ROW, len(spare) - line * self.PER_ROW)
@@ -109,6 +113,11 @@ class Editor(QWidget):
             if abs(away.x()) < 34 and -28 < away.y() < 40:
                 return key
         return None
+
+    def _erases(self, key: str, position: QPointF) -> bool:
+        """The small cross of a shortcut that is not in the island."""
+        away = position - self.places().get(key, QPointF(-99, -99)) - QPointF(-18, -17)
+        return key in self.links and key not in self.order and math.hypot(away.x(), away.y()) <= 11
 
     def _step(self) -> None:
         still = True
@@ -134,11 +143,9 @@ class Editor(QWidget):
         self.order.append(key)
         return True
 
-    def click(self, key: str, where: QPointF) -> None:
+    def click(self, key: str) -> None:
         self.hint = ""
-        if key == NEW:
-            self.new_wanted.emit(where)
-        elif key == TALK:
+        if key == TALK:
             self.hint = "O Falar fica sempre na ilha, mas pode mudar de lugar"
         elif key in self.order:
             self.order.remove(key)
@@ -171,7 +178,7 @@ class Editor(QWidget):
 
     def mouseMoveEvent(self, event):
         self._mouse = event.position()
-        if self._held and self._held != NEW and (self._moved or (self._mouse - self._from).manhattanLength() > 8):
+        if self._held and (self._moved or (self._mouse - self._from).manhattanLength() > 8):
             self._moved = True
             self.hint = ""
             self._drag()
@@ -184,13 +191,6 @@ class Editor(QWidget):
 
     def mouseReleaseEvent(self, event):
         event.accept()
-        if event.button() == Qt.RightButton:
-            key = self.key_at(event.position())
-            if key in self.links:
-                menu = QMenu(self)
-                menu.addAction("Apagar este atalho", lambda: self.link_removed.emit(key))
-                menu.exec(event.globalPosition().toPoint())
-            return
         key, moved = self._held, self._moved
         self._held, self._moved = None, False
         if event.button() != Qt.LeftButton or not key:
@@ -198,8 +198,10 @@ class Editor(QWidget):
         if moved:
             if self.order != self._before:
                 self.changed.emit(list(self.order))
+        elif self._erases(key, event.position()) and self._erases(key, self._from):
+            self.link_removed.emit(key)
         elif key == self.key_at(event.position()):
-            self.click(key, event.globalPosition())
+            self.click(key)
         self._timer.start()
 
     def leaveEvent(self, _):
@@ -221,11 +223,13 @@ class Editor(QWidget):
             p.setFont(font)
             p.setPen(QColor(245, 245, 247, alpha))
             p.drawText(box, flags, QFontMetrics(font).elidedText(words, Qt.ElideRight, int(box.width())))
-        write(QRectF(28, 14, 300, 24), "Editar botões", 15, 255, QFont.DemiBold, Qt.AlignLeft | Qt.AlignVCenter)
-        write(QRectF(28, 34, 460, 18), self.hint or "Arraste para mudar a ordem. Clique para tirar ou colocar.", 12,
-              230 if self.hint else 150, QFont.Normal, Qt.AlignLeft | Qt.AlignVCenter)
-        p.setPen(QColor(255, 255, 255, 28))
-        p.drawLine(QPointF(28, 131), QPointF(self.width() - 28, 131))
+        write(QRectF(2, 0, self.width() - 4, 20), self.hint or "Arraste para mudar a ordem. Clique para tirar ou colocar.", 13,
+              240 if self.hint else 150, QFont.Normal, Qt.AlignLeft | Qt.AlignVCenter)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#232326"))
+        p.drawRoundedRect(QRectF(0, 30, self.width(), 102), 16, 16)
+        p.drawRoundedRect(QRectF(0, 166, self.width(), self.height() - 166), 16, 16)
+        write(QRectF(2, 140, self.width(), 20), "Disponíveis", 13, 150, QFont.Normal, Qt.AlignLeft | Qt.AlignVCenter)
         places = self.places()
         for key in sorted(places, key=lambda k: k == self._held):  # the one in the hand goes above the others
             at, used = self._at.get(key, places[key]), key in self.order
@@ -236,11 +240,11 @@ class Editor(QWidget):
                 p.scale(1.14, 1.14)
             elif not used and key != self._over:
                 p.setOpacity(0.72)
-            p.setPen(QPen(QColor(255, 255, 255, 110), 1.2, Qt.DashLine) if key == NEW else Qt.NoPen)
-            p.setBrush(QColor("#f5f5f7") if key == TALK else QColor(74, 74, 78) if held or key == self._over else QColor(42, 42, 45))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#f5f5f7") if key == TALK else QColor(92, 92, 97) if held or key == self._over else QColor(58, 58, 62))
             p.drawEllipse(QPointF(0, 0), 23, 23)
             self._draw(p, key)
-            if key != TALK and key == self._over and not held and key != NEW:  # what a click does
+            if key != TALK and key == self._over and not held:  # what a click does
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor("#ff453a" if used else "#30b158"))
                 p.drawEllipse(QPointF(17, -17), 8, 8)
@@ -248,7 +252,14 @@ class Editor(QWidget):
                 p.drawLine(QPointF(13.5, -17), QPointF(20.5, -17))
                 if not used:
                     p.drawLine(QPointF(17, -20.5), QPointF(17, -13.5))
-            write(QRectF(-34, 26, 68, 16), "Novo" if key == NEW else self.names.get(key, ""), 11, 190)
+            if key in self.links and not used and key == self._over and not held:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#ff453a"))
+                p.drawEllipse(QPointF(-18, -17), 9, 9)
+                p.setPen(QPen(Qt.white, 1.8))
+                p.drawLine(QPointF(-21, -20), QPointF(-15, -14))
+                p.drawLine(QPointF(-15, -20), QPointF(-21, -14))
+            write(QRectF(-34, 26, 68, 16), self.names.get(key, ""), 11, 190)
             p.restore()
 
 
