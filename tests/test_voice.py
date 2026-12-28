@@ -224,3 +224,21 @@ def test_text_from_a_pause_is_used_only_if_nothing_else_was_said(job, monkeypatc
     assert job._early is None
     assert feed(quiet, 60)
     assert job._words(voice.np.concatenate(audio)) == "texto 2" and len(heard) == 2
+
+
+def test_a_long_speech_is_transcribed_one_at_a_time(job, monkeypatch):
+    import threading
+    go, started = threading.Event(), []
+    monkeypatch.setattr(voice, "transcribe", lambda audio: started.append(1) or go.wait(5) or "tudo")
+    end = voice.EndOfSpeech()
+    loud, quiet = voice.np.full(480, 0.2, voice.np.float32), voice.np.full(480, 0.001, voice.np.float32)
+    audio = []
+    for block in ([loud] * 20 + [quiet] * 15) * 6:
+        audio.append(block)
+        end.feed(block)
+        job._pause(end, audio)
+    go.set()
+    job._listener.join(5)
+    assert len(started) == 1
+    job._early = None
+    assert job._words(voice.np.concatenate(audio))

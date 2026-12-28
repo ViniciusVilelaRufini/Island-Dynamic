@@ -6,6 +6,7 @@ Click to open the menu or, after an answer, to speak again; right-click to close
 """
 from __future__ import annotations
 
+import faulthandler
 import json
 import logging
 import math
@@ -55,6 +56,7 @@ STILL = (IDLE, MENU, MUSIC, TRACK, NOTICE, TIMER, CALL, AGENT, WAITING, ANSWER) 
 TOP = 4
 POSITION = config.DATA_DIR / "posicao.json"
 NO_SHORTCUT = config.DATA_DIR / "sem_atalho"  # exists when Ctrl + Windows was turned off
+SHOW = config.DATA_DIR / "mostrar"  # written when the island is opened a second time
 EDGE = 8  # kept free at the sides and at the bottom of the screen
 _PANEL = (700.0, 152.0, 40.0)
 _TALK = 520.0  # width of a spoken answer
@@ -1824,7 +1826,16 @@ class DesktopIsland(Island):
         if self.state in (WAITING, SCANNING):  # it stopped before giving a result
             self._tested(False, self._text or "Não foi possível testar")
 
+    def _look_for_call(self) -> None:
+        """Opening the island again, from its icon, shows the one that is already open."""
+        if SHOW.exists():
+            SHOW.unlink(missing_ok=True)
+            self.show()
+            if self.state in RESTING:
+                self.introduce()
+
     def shutdown(self) -> None:
+        logging.info("closed")
         self._hush()
         if self._worker and self._worker.isRunning():
             self._worker.stop()
@@ -1844,22 +1855,31 @@ class DesktopIsland(Island):
 
 
 def main() -> None:
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    only_one = QLockFile(str(config.DATA_DIR / "ilha.lock"))
+    if not only_one.tryLock(100):
+        SHOW.touch()
+        return
     if sys.stderr is None:  # opened with Windows, without a console
-        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            if (config.DATA_DIR / "ilha.log").exists():  # what happened before is still there after reopening
+                (config.DATA_DIR / "ilha.log").replace(config.DATA_DIR / "ilha.anterior.log")
+        except OSError:
+            pass
         try:
             sys.stdout = sys.stderr = open(config.DATA_DIR / "ilha.log", "w", encoding="utf-8", buffering=1)
         except OSError:
             sys.stdout = sys.stderr = open(os.devnull, "w")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    logging.getLogger("faster_whisper").setLevel(logging.WARNING)
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
-    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    only_one = QLockFile(str(config.DATA_DIR / "ilha.lock"))
-    if not only_one.tryLock(100):
-        print("A ilha já está aberta.")
-        return
     island = DesktopIsland(speaker=speech.Speaker(), media=Media(), downloads=Downloads(), calendar=agenda.Agenda(), discord=Discord(), claude=ClaudeCode(),
                            agent=Antigravity() if Antigravity.installed() else None)
+    faulthandler.enable()  # a crash leaves its reason in the log
+    SHOW.unlink(missing_ok=True)
+    called = QTimer(island, interval=700, timeout=island._look_for_call)
+    called.start()
     island.show()
     if not NO_SHORTCUT.exists():
         island.keys.start()

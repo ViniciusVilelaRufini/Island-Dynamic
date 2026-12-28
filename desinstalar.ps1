@@ -9,6 +9,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.Executa
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep 1
 & "$Destino\faceid\installer\iniciar_com_windows.ps1" -Remover
+& "$Destino\faceid\installer\icones.ps1" -Remover
 Remove-Item -LiteralPath $Destino -Recurse -Force
 if (Test-Path -LiteralPath $voz) { Remove-Item -LiteralPath $voz -Recurse -Force }
 Write-Host 'Pronto, a ilha foi removida.' -ForegroundColor Green

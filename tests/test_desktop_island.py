@@ -766,3 +766,13 @@ def test_shortcut_talks_and_then_finishes(talking):
     talking.go(LISTENING)
     talking.shortcut()
     assert talking.state == LISTENING or talking.state in (BUSY, WORKING)
+
+
+def test_opening_it_again_shows_the_island(rig, monkeypatch, tmp_path):
+    monkeypatch.setattr(desktop, "SHOW", tmp_path / "mostrar")
+    rig.go(IDLE)
+    rig._look_for_call()
+    assert rig.state == IDLE
+    desktop.SHOW.touch()
+    rig._look_for_call()
+    assert rig.state == MENU and not desktop.SHOW.exists()

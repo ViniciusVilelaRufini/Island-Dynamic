@@ -348,6 +348,7 @@ class VoiceJob(QThread):
         self._starting: threading.Thread | None = None
         self._start_error: Exception | None = None
         self._early: tuple[threading.Thread, list] | None = None
+        self._listener: threading.Thread | None = None  # the latest early transcription, even if no longer wanted
 
     def finish_speaking(self) -> None:
         """Stop listening and carry on with what was said so far."""
@@ -417,7 +418,7 @@ class VoiceJob(QThread):
             except Exception:
                 logging.exception("early transcription")  # done again at the end
         thread = threading.Thread(target=work, daemon=True)
-        self._early = thread, found
+        self._early, self._listener = (thread, found), thread
         thread.start()
 
     def _words(self, audio: np.ndarray) -> str:
@@ -454,8 +455,8 @@ class VoiceJob(QThread):
             return
         if end.loud >= 3:
             self._early = None  # still talking: what was heard at the pause is incomplete
-        elif end.silence >= 0.35 and self._early is None:
-            self._transcribe_early(list(audio))
+        elif end.silence >= 0.35 and self._early is None and not (self._listener and self._listener.is_alive()):
+            self._transcribe_early(list(audio))  # one at a time: in a long speech they would pile up
 
     def _start_early(self) -> None:
         try:

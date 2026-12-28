@@ -1,6 +1,7 @@
 ﻿# Instala a ilha só para este usuário do Windows. Não precisa de administrador e não mexe na tela de login.
 param(
     [string]$Destino = "$env:USERPROFILE\Ilha",
+    [switch]$SemIcones,   # não criar ícones
     [switch]$SemIniciar,  # não abrir junto com o Windows
     [switch]$NaoAbrir     # não abrir a ilha no fim
 )
@@ -94,6 +95,11 @@ try {
     try { & $python -X utf8 -c "import faceid.desktop, faster_whisper, sounddevice, cv2; print('   tudo certo')" } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw 'A ilha não passou na conferência.' }
 
+    if (-not $SemIcones) {
+        Step 'Criando os ícones na área de trabalho e no menu Iniciar'
+        & "$Destino\faceid\installer\icones.ps1"
+    }
+
     if (-not $SemIniciar) {
         Step 'Abrindo junto com o Windows'
         & "$Destino\faceid\installer\iniciar_com_windows.ps1"
@@ -102,7 +108,7 @@ try {
         Start-Process "$Destino\python\pythonw.exe" '-X utf8 -m faceid.desktop' -WorkingDirectory $Destino
     }
     Write-Host "`nPronto! A ilha fica no topo da tela. A janela de contas abre sozinha na primeira vez." -ForegroundColor Green
-    Write-Host 'Para abrir de novo: botão direito na ilha, "Conectar contas".'
+    Write-Host 'Se fechar a ilha, abra de novo pelo ícone "Ilha" na área de trabalho ou no menu Iniciar.'
 } catch {
     Write-Host "`nNão deu certo: $_" -ForegroundColor Red
     Write-Host 'Nada do Windows foi alterado. Você pode rodar o instalador de novo: ele continua de onde parou.'

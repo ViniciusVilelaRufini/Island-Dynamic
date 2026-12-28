@@ -53,7 +53,7 @@ Precisa de Windows 10 ou 11 de 64 bits, cerca de 4 GB livres e internet para bai
 2. Abra a pasta e dê dois cliques em **`instalar.bat`**.
 3. No fim, a ilha aparece no topo da tela e a janela **Conectar contas** se abre.
 
-O instalador não pede administrador e não mexe no login do Windows. Se a internet cair, rode de novo: ele continua de onde parou. Para remover, use **`desinstalar.bat`**.
+O instalador não pede administrador e não mexe no login do Windows. Se a internet cair, rode de novo: ele continua de onde parou. Se fechar a ilha, abra de novo pelo ícone **Ilha**, na área de trabalho ou no menu Iniciar. Para remover, use **`desinstalar.bat`**.
 
 ## Conectar as contas
 
