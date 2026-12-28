@@ -9,7 +9,9 @@ if ($Remover) {
 }
 $root = Split-Path (Split-Path $PSScriptRoot)
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-$s.TargetPath = Join-Path $root 'python\pythonw.exe'
+$program = Join-Path $root 'python\Ilha.exe'
+if (-not (Test-Path -LiteralPath $program)) { $program = Join-Path $root 'python\pythonw.exe' }
+$s.TargetPath = $program
 $s.Arguments = '-X utf8 -m faceid.desktop'
 $s.WorkingDirectory = $root
 $s.Description = 'Ilha digital'

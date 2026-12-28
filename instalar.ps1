@@ -94,6 +94,10 @@ try {
     Push-Location $Destino
     try { & $python -X utf8 -c "import faceid.desktop, faster_whisper, sounddevice, cv2; print('   tudo certo')" } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw 'A ilha não passou na conferência.' }
+    Push-Location $Destino
+    try { & $python -X utf8 -m faceid.programa } finally { Pop-Location }
+    $programa = "$Destino\python\Ilha.exe"
+    if (-not (Test-Path -LiteralPath $programa)) { $programa = "$Destino\python\pythonw.exe" }
 
     if (-not $SemIcones) {
         Step 'Criando os ícones na área de trabalho e no menu Iniciar'
@@ -105,7 +109,7 @@ try {
         & "$Destino\faceid\installer\iniciar_com_windows.ps1"
     }
     if (-not $NaoAbrir) {
-        Start-Process "$Destino\python\pythonw.exe" '-X utf8 -m faceid.desktop' -WorkingDirectory $Destino
+        Start-Process $programa '-X utf8 -m faceid.desktop' -WorkingDirectory $Destino
     }
     Write-Host "`nPronto! A ilha fica no topo da tela. A janela de contas abre sozinha na primeira vez." -ForegroundColor Green
     Write-Host 'Se fechar a ilha, abra de novo pelo ícone "Ilha" na área de trabalho ou no menu Iniciar.'

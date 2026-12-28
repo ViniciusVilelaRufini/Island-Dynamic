@@ -2,6 +2,8 @@
 param([switch]$Remover)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
+$program = Join-Path $root 'python\Ilha.exe'
+if (-not (Test-Path -LiteralPath $program)) { $program = Join-Path $root 'python\pythonw.exe' }
 foreach ($place in 'Desktop', 'Programs') {
     $link = Join-Path ([Environment]::GetFolderPath($place)) 'Ilha.lnk'
     if ($Remover) {
@@ -9,7 +11,7 @@ foreach ($place in 'Desktop', 'Programs') {
         continue
     }
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-    $s.TargetPath = Join-Path $root 'python\pythonw.exe'
+    $s.TargetPath = $program
     $s.Arguments = '-X utf8 -m faceid.desktop'
     $s.WorkingDirectory = $root
     $s.IconLocation = Join-Path $root 'faceid\ilha.ico'
