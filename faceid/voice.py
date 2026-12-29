@@ -21,6 +21,8 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 
+from . import chatgpt
+
 HOME = Path.home() / "DeskDive"
 MODEL, DESKDIVE = HOME / "voz" / "small", HOME / "deskdive.exe"
 POLICY, WORK = HOME / "voz" / "regras.toml", HOME / "voz" / "trabalho"
@@ -247,6 +249,7 @@ def forget_screens() -> None:
     """Claude Code keeps each conversation, screenshots included, in its history. Delete ours."""
     folder = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(WORK))
     shutil.rmtree(folder, ignore_errors=True)
+    threading.Thread(target=chatgpt.forget, args=(WORK,), daemon=True).start()
 
 
 def prepare() -> None:
@@ -275,10 +278,29 @@ def claude_exe() -> str:
     return str(max(found, key=lambda p: p.stat().st_mtime))
 
 
+def brain() -> str:
+    """Which AI answers: the one chosen in the settings, or else the one this PC has."""
+    if made := chatgpt.choice():
+        return made
+    try:
+        claude_exe()
+    except VoiceError:
+        return "chatgpt" if chatgpt.codex_exe() else "claude"
+    return "claude"
+
+
+def codex_exe() -> str:
+    if exe := chatgpt.codex_exe():
+        return exe
+    raise VoiceError("Falta conectar o ChatGPT, em Ajustes, Contas")
+
+
+CONTROL = [str(DESKDIVE), "mcp", "--config", str(POLICY), "--review-policy", "standard", "--locale", "pt-br",
+           "--hud-anchor", "bottom-right"]  # the island is at the top
+
+
 def command(resume: str | None) -> list[str]:
-    servers = {"mcpServers": {"deskdive": {"command": str(DESKDIVE), "args": [
-        "mcp", "--config", str(POLICY), "--review-policy", "standard", "--locale", "pt-br",
-        "--hud-anchor", "bottom-right"]}}}  # the island is at the top
+    servers = {"mcpServers": {"deskdive": {"command": CONTROL[0], "args": CONTROL[1:]}}}
     args = [claude_exe(), "-p", "--model", "sonnet", "--effort", "low", "--system-prompt", RULES, "--tools", "",
             "--strict-mcp-config", "--mcp-config", json.dumps(servers), "--allowedTools", "mcp__deskdive",
             "--permission-mode", "default", "--setting-sources", "", "--disable-slash-commands",
@@ -317,7 +339,7 @@ def control_failed(event: dict) -> bool:
 
 TYPED_NOTE = ("\n\n[Este pedido foi digitado no chat da ilha, então está escrito como a pessoa quis, e a resposta será lida na "
               "tela, não falada. Se a pergunta pedir, responda com mais de duas frases, até umas dez linhas, em texto simples.]")
-BUSY_NOTE = ("\n\n[O controle do PC está sendo usado por outro programa, por exemplo outra janela do Claude, e não está disponível "
+BUSY_NOTE = ("\n\n[O controle do PC está sendo usado por outro programa, por exemplo outra janela de IA, e não está disponível "
              "agora. Se o pedido depender dele, diga isso.]")
 
 
@@ -355,7 +377,10 @@ class VoiceJob(QThread):
     focus = Signal(int)  # seconds, or 0 to stop
     saying = Signal(str)  # the answer, sentence by sentence, before finished_job
     finished_job = Signal(bool, str)
-    _last = (None, 0.0)  # Claude's conversation and when it was last used
+    _last = (None, 0.0)  # the conversation and when it was last used
+    _whose = ""  # which AI has it
+    _brain = "claude"  # which AI has this request
+    _alone = False  # go on without the control of the PC
     _closing: threading.Thread | None = None  # the previous Claude, on its way out
     _did = ""  # what was opened here, which Claude does not know about
     timers = True  # "timer de 5 minutos" is handled here, without asking anyone
@@ -495,7 +520,8 @@ class VoiceJob(QThread):
             self._start_error = e
 
     def _start(self) -> None:
-        """Opens Claude, which then waits for the request."""
+        """Opens the AI, which then waits for the request."""
+        self._brain = brain()
         if VoiceJob._closing:
             VoiceJob._closing.join(4)
         WORK.mkdir(parents=True, exist_ok=True)
@@ -504,9 +530,12 @@ class VoiceJob(QThread):
         if time.monotonic() - used >= FOLLOW_UP:
             session = None
             forget_screens()
+        if self._brain != VoiceJob._whose:
+            session = None
+        gpt = self._brain == "chatgpt"
         self._process = subprocess.Popen(
-            command(session), cwd=WORK,
-            env=clean_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            chatgpt.command(codex_exe(), RULES, WORK, CONTROL, not self._alone, session, keep=True) if gpt else command(session), cwd=WORK,
+            env=chatgpt.environment() if gpt else clean_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
             creationflags=subprocess.CREATE_NO_WINDOW)
         if self._stop.is_set():  # cancelled while it was starting
@@ -530,6 +559,10 @@ class VoiceJob(QThread):
 
     def _send(self, text: str) -> None:
         try:
+            if self._brain == "chatgpt":
+                self._process.stdin.write(text)
+                self._process.stdin.close()  # it begins when the request ends
+                return
             self._process.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n")
             self._process.stdin.flush()
         except OSError:
@@ -564,6 +597,7 @@ class VoiceJob(QThread):
                 logging.info("voice: DeskDive is busy, attempt %d", attempts)
                 self.working.emit("Esperando o controle do PC…")
                 self._stop.wait(0.7)
+                self._alone = attempts == 3
                 self._start()
                 if attempts == 3:
                     text += BUSY_NOTE
@@ -573,10 +607,12 @@ class VoiceJob(QThread):
             return False, "Demorou demais e eu parei"
         if result is None:
             # Interrupted by the person: the next request can still refer to this one.
+            VoiceJob._whose = self._brain
             VoiceJob._last = (self._session, time.monotonic()) if self._stop.is_set() and self._session else (None, 0.0)
-            return False, "O Claude não respondeu"
-        logging.info("voice: Claude answered in %.2f s", time.monotonic() - asked)
+            return False, f"O {chatgpt.NAMES[self._brain]} não respondeu"
+        logging.info("voice: %s answered in %.2f s", self._brain, time.monotonic() - asked)
         failed = bool(result.get("is_error"))
+        VoiceJob._whose = self._brain
         VoiceJob._last = (None, 0.0) if failed else (result.get("session_id"), time.monotonic())
         answer = (result.get("result") or "Feito").strip()
         if not failed and not self.paused:
@@ -585,13 +621,9 @@ class VoiceJob(QThread):
         return not failed, answer
 
     def _read(self, aloud: Aloud, retry: bool) -> dict | None:
-        """Follows Claude until its answer. None when it stopped before, for example because DeskDive refused it."""
+        """Follows the AI until its answer. None when it stopped before, for example because DeskDive refused it."""
         self._refused = False
-        for line in self._process.stdout:
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
+        for event in self._events():
             if retry and control_failed(event):  # nothing has been done yet, so it is safe to begin again
                 self._refused = True
                 self._process.kill()
@@ -605,8 +637,25 @@ class VoiceJob(QThread):
                 aloud.event(event)
             elif step := progress(event):
                 self.working.emit(step)
-        self._process.wait()
+        # Codex ends before it begins when it needs DeskDive and cannot have it.
+        self._refused = bool(self._process.wait() and self._brain == "chatgpt" and retry and not self._began)
         return None
+
+    def _events(self):
+        self._began, translate = False, chatgpt.Translator() if self._brain == "chatgpt" else None
+        for line in self._process.stdout:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            self._began = True
+            if not translate:
+                yield event
+                continue
+            told = translate(event)
+            if event.get("type") == "thread.started" and translate.session:
+                chatgpt.remember(WORK, translate.session)  # to be deleted later
+            yield from told
 
 
 class ChatJob(VoiceJob):

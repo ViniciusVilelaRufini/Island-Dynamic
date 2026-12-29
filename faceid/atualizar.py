@@ -17,7 +17,7 @@ from PySide6.QtCore import QThread, Signal
 
 from face_hello import config
 
-VERSION = "1.3"
+VERSION = "1.4"
 PROJECT = "ViniciusVilelaRufini/Island-Dynamic"
 LATEST = f"https://api.github.com/repos/{PROJECT}/releases/latest"
 FILE = "Instalar-Ilha.exe"

@@ -878,9 +878,9 @@ def test_late_suggestions_for_another_message_are_not_shown(rig):
 
 
 def test_suggestions_have_no_tools_and_bad_answers_are_ignored(monkeypatch):
-    from faceid import respostas
-    monkeypatch.setattr(respostas, "claude_exe", lambda: "claude.exe")
-    args = respostas.command()
+    from faceid import respostas, texto
+    monkeypatch.setattr(texto, "claude_exe", lambda: "claude.exe")
+    args = texto.command(respostas.RULES)
     assert args[args.index("--tools") + 1] == "" and "--strict-mcp-config" in args and "--mcp-config" not in args
     assert respostas.parse('```json\n["a", " b\\n c ", 3, "a", "d", "e"]\n```') == ["a", "b c", "d"]
     assert respostas.parse("não sei") == respostas.parse("[quebrado") == respostas.parse("[1, }]") == []

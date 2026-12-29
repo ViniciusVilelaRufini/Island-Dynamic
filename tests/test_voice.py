@@ -41,6 +41,8 @@ def test_steady_fan_noise_is_not_speech():
 @pytest.fixture
 def job(monkeypatch, tmp_path):
     monkeypatch.setattr(voice, "WORK", tmp_path / "w")
+    monkeypatch.setattr(voice, "brain", lambda: "claude")
+    monkeypatch.setattr(voice.VoiceJob, "_whose", "")
     monkeypatch.setattr(voice, "POLICY", tmp_path / "p.toml")
     monkeypatch.setattr(voice.VoiceJob, "_last", (None, 0.0))
     monkeypatch.setattr(voice.VoiceJob, "_closing", None)

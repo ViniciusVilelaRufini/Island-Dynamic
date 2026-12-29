@@ -15,7 +15,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import QWidget
 
-from . import agenda, gmail, icons, spotify, voice
+from . import agenda, chatgpt, gmail, icons, spotify, voice
 from .touch import TouchButton
 
 WHATSAPP = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
@@ -25,7 +25,7 @@ WARNINGS = "ms-settings:notifications"  # which programs show them
 SPOTIFY = ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify.Spotify", "Spotify")  # Store, or from the site
 DISCORD = "com.squirrel.Discord.Discord"
 GREEN, GREY, ORANGE = QColor("#32d74b"), QColor(245, 245, 247, 150), QColor("#ff9f0a")
-ROW, TOP, WIDTH = 74, 0, 612
+ROW, TOP, WIDTH = 66, 0, 612
 
 
 @dataclass(frozen=True)
@@ -50,6 +50,29 @@ def _output(command: list[str], timeout: float = 20) -> str:
         return ""
 
 
+def chatgpt_state() -> State:
+    exe = chatgpt.codex_exe()
+    if not exe:
+        return State("Falta o Codex, da OpenAI. O botão instala e abre o login", "Instalar", action="chatgpt")
+    try:
+        inside = subprocess.run([exe, "login", "status"], capture_output=True, stdin=subprocess.DEVNULL, timeout=20, env=chatgpt.environment(),
+                                creationflags=subprocess.CREATE_NO_WINDOW).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        inside = False
+    return State("Conectado", "Pronto", True) if inside else State("Entre com a sua conta, pelo navegador", "Entrar", action="chatgpt")
+
+
+def in_use(key: str, state: State, used: str) -> State:
+    """Of the AIs that are connected, one answers in the island."""
+    if not state.ready:
+        return state
+    if key != used:
+        return State("Conectado. Clique em Usar para ele responder na ilha", "Usar", True, "use-" + key)
+    if not (voice.DESKDIVE.exists() and voice.MODEL.exists()):
+        return State("Responde na ilha, mas falta a parte de voz: rode o instalador", "Em uso", True)
+    return State("É a IA que responde na ilha", "Em uso", True)
+
+
 def claude_state() -> State:
     try:
         exe = voice.claude_exe()
@@ -61,9 +84,7 @@ def claude_state() -> State:
         inside = False
     if not inside:
         return State("Entre com a sua conta, pelo navegador", "Entrar", action="claude")
-    if not (voice.DESKDIVE.exists() and voice.MODEL.exists()):
-        return State("Conectado, mas falta a parte de voz: rode o instalar.bat", "Pronto", True)
-    return State("Conectado. Use o botão Falar da ilha", "Pronto", True)
+    return State("Conectado", "Pronto", True)
 
 
 _ASK_WINDOWS = """
@@ -103,10 +124,10 @@ def whatsapp_state(hearing: str = "", heard_at: float = 0.0) -> State:
     return State("Esperando mensagem. No WhatsApp, deixe as Notificações ligadas", "Abrir", True, program)
 
 
-def connect_claude() -> None:
+def connect(name: str) -> None:
     """A visible window, so the person sees what is installed and follows the sign-in."""
     subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                      str(Path(__file__).with_name("conectar_claude.ps1"))],
+                      str(Path(__file__).with_name(f"conectar_{name}.ps1"))],
                      env=voice.clean_environment(), creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
@@ -117,8 +138,9 @@ class Accounts(QWidget):
         super().__init__()
         self._wide, self._messages = wide, messages
         self._discord_known, self._checking = discord_known, False
-        self._own = {"claude": connect_claude, "discord": ask_discord, "agenda": ask_calendar, "gmail": ask_gmail, "spotify": ask_spotify}
-        self.rows = {"claude": ("Claude", None, "#d97757"), "whatsapp": ("WhatsApp", WHATSAPP, "#25d366"),
+        self._own = {"claude": lambda: connect("claude"), "chatgpt": lambda: connect("chatgpt"),
+                     "use-claude": lambda: self._use("claude"), "use-chatgpt": lambda: self._use("chatgpt"), "discord": ask_discord, "agenda": ask_calendar, "gmail": ask_gmail, "spotify": ask_spotify}
+        self.rows = {"claude": ("Claude", None, "#d97757"), "chatgpt": ("ChatGPT", None, "#10a37f"), "whatsapp": ("WhatsApp", WHATSAPP, "#25d366"),
                      "discord": ("Discord", DISCORD, "#5865f2"), "agenda": ("Agenda", None, "#ff453a"),
                      "gmail": ("Gmail", None, "#c5221f"), "spotify": ("Spotify", None, "#1db954")}
         self.states = {key: State("Verificando…", "…") for key in self.rows}
@@ -127,10 +149,15 @@ class Accounts(QWidget):
         for n, key in enumerate(self.rows):
             button = TouchButton("…", f"Conectar {self.rows[key][0]}", lambda _=False, key=key: self.press(key), "pill", size=13)
             button.setParent(self)
-            button.setGeometry(wide - 116, TOP + ROW * n + 18, 96, 36)
+            button.setGeometry(wide - 116, TOP + ROW * n + 15, 96, 36)
             self.buttons[key] = button
         self.found.connect(self._show)
         self._again = QTimer(self, interval=5000, timeout=self.check)  # a sign-in finishes elsewhere
+
+    def _use(self, name: str) -> None:
+        chatgpt.choose(name)
+        for key in chatgpt.NAMES:
+            self._show(key, in_use(key, self.states[key], name))
 
     def press(self, key: str) -> None:
         action = self.states[key].action
@@ -159,7 +186,8 @@ class Accounts(QWidget):
 
         def look():
             try:
-                for key, state in (("whatsapp", lambda: whatsapp_state(*self._messages())), ("claude", claude_state)):
+                for key, state in (("whatsapp", lambda: whatsapp_state(*self._messages())), ("claude", lambda: in_use("claude", claude_state(), voice.brain())),
+                                   ("chatgpt", lambda: in_use("chatgpt", chatgpt_state(), voice.brain()))):
                     self.found.emit(key, state())
             except RuntimeError:
                 pass  # the island was closed meanwhile
@@ -204,7 +232,7 @@ class Accounts(QWidget):
                 p.setPen(QColor(255, 255, 255, 20))
                 p.drawLine(QPointF(16, y), QPointF(self._wide - 16, y))
             logo = spotify_logo() if key == "spotify" else icons.of_app(app) if app else None
-            place = QRectF(16, y + 17, 38, 38)
+            place = QRectF(16, y + 14, 38, 38)
             if logo:
                 p.drawImage(place, logo)
             else:
@@ -217,11 +245,11 @@ class Accounts(QWidget):
                 font.setWeight(QFont.DemiBold)
                 p.setFont(font)
                 p.drawText(place, Qt.AlignCenter, name[0])
-            self._write(p, QRectF(68, y + 14, 300, 22), name, 15, white, QFont.DemiBold)
-            self._write(p, QRectF(68, y + 36, self._wide - 210, 20), state.text, 12, GREY)
+            self._write(p, QRectF(68, y + 11, 300, 22), name, 15, white, QFont.DemiBold)
+            self._write(p, QRectF(68, y + 33, self._wide - 210, 20), state.text, 12, GREY)
             if state.text != "Verificando…":
                 p.setPen(Qt.NoPen)
                 p.setBrush(GREEN if state.ready else ORANGE)
-                p.drawEllipse(QPointF(54, y + 54), 5, 5)
+                p.drawEllipse(QPointF(54, y + 51), 5, 5)
         self._write(p, QRectF(2, self.height() - 28, 540, 24),
                     "Sua senha normal nunca passa pela ilha. O Gmail usa uma senha de app.", 12, GREY)

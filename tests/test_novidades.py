@@ -309,6 +309,7 @@ def test_claude_receives_the_picture(monkeypatch, tmp_path):
             return 'lixo\n{"type":"system"}\n{"type":"result","is_error":false,"result":" Olá "}\n', None
     monkeypatch.setattr(texto, "WORK", tmp_path)
     monkeypatch.setattr(texto, "claude_exe", lambda: "claude")
+    monkeypatch.setattr(texto, "brain", lambda: "claude")
     monkeypatch.setattr(texto.subprocess, "Popen", Process)
     assert texto.write("regras", "oi", picture=b"png") == "Olá"
     content = seen["sent"]["message"]["content"]

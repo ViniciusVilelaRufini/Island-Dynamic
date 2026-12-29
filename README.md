@@ -151,6 +151,7 @@ A janela abre na primeira vez. Depois, use o botão direito na ilha → **Contas
 
 | Conta | Como conectar |
 |---|---|
+| **ChatGPT** (outra opção de IA) | Clique em **Instalar** ou **Entrar** e entre na sua conta do ChatGPT no navegador. Ele funciona pelo Codex, programa oficial da OpenAI, e usa o limite do seu plano. Depois, clique em **Usar**. |
 | **Claude** (para falar com a IA) | Clique em **Instalar** ou **Entrar**. O navegador abre e você entra na sua própria conta. É preciso ter um plano que inclua o Claude Code. |
 | **WhatsApp** | Clique em **Instalar** se faltar o aplicativo e leia o QR code com o celular. Se aparecer **Permitir**, ligue o acesso às notificações. Se aparecer **Ligar**, ligue os avisos do WhatsApp no Windows. |
 | **Discord** | Clique em **Conectar** e siga os 3 passos da tela. Só é usado um número público, o *Application ID*. |
@@ -179,7 +180,7 @@ A primeira linha é o nome que aparece na lista. O plugin pode usar:
 | `ilha.avisar(titulo, texto)` | mostra um aviso |
 | `ilha.mostrar(texto)` | escreve no chat |
 | `ilha.falar(texto)` | fala em voz alta |
-| `ilha.perguntar(texto)` | pergunta ao Claude e devolve a resposta |
+| `ilha.perguntar(texto)` | pergunta à IA em uso e devolve a resposta |
 | `ilha.abrir(endereco)` | abre uma página no navegador |
 
 **Cuidado:** um plugin pode fazer tudo o que você faz no PC, como ler e apagar arquivos. Só permita os de quem você confia. A ilha pede permissão na primeira vez e sempre que o arquivo mudar. A pasta de plugins é apagada quando você remove a ilha.
@@ -191,11 +192,11 @@ A primeira linha é o nome que aparece na lista. O plugin pode usar:
 - **Spotify:** a ilha pede para ver suas playlists, ver o que está tocando e controlar a música. Ela não altera as playlists.
 - **Conexões do Discord, do Spotify, da agenda e do Gmail:** ficam criptografadas para o seu usuário do Windows.
 - **Voz:** vira texto no seu PC. O áudio não é gravado nem enviado.
-- **O que vai para o Claude:** o texto do pedido e, quando a IA precisa usar o computador, imagens da sua tela. Vão pela sua conta do Claude.
+- **O que vai para a IA:** só recebe a IA que estiver **Em uso** nas Contas, Claude ou ChatGPT. Onde este guia diz Claude, vale para as duas. Vai o texto do pedido e, quando a IA precisa usar o computador, imagens da sua tela. Tudo vai pela sua própria conta. As conversas feitas pela ilha são apagadas do histórico do programa neste PC quando você começa outra.
 - **WhatsApp:** a ilha lê a notificação do Windows e mostra na tela. Se você clicar nela, o nome da conversa e as últimas mensagens recebidas vão para o Claude sugerir respostas. A ilha não guarda essas mensagens nem as fotos em arquivo. A foto é baixada do servidor do WhatsApp, pelo endereço que vem na notificação.
 - **Resumo do dia:** ao clicar nele, a agenda de hoje, as mensagens que a ilha viu nas últimas 24 horas e os e-mails não lidos vão para o Claude.
 - **Texto selecionado:** só é copiado e enviado ao Claude quando você escolhe a ação.
-- **Capturar parte da tela:** a imagem do pedaço marcado só vai para o Claude quando você escolhe **Copiar o texto**, **Explicar** ou **Traduzir**. Nada é salvo em arquivo pela ilha.
+- **Capturar parte da tela:** a imagem do pedaço marcado só vai para o Claude quando você escolhe **Copiar o texto**, **Explicar** ou **Traduzir**. Com o ChatGPT, a imagem fica em um arquivo temporário, apagado quando ele responde.
 - **Copiados há pouco:** fica só na memória, some quando a ilha fecha e não é enviado a ninguém. O que os gerenciadores de senhas marcam como secreto não entra, mas uma senha copiada de um texto comum entra. Dá para desligar em **Ajustes → Ferramentas**.
 - **Atualizações:** duas vezes por dia, a ilha pergunta ao GitHub qual é a última versão. Nada seu é enviado, e o instalador só é baixado quando você clica em **Atualizar**. Dá para desligar em **Ajustes → Sobre**.
 - **Bandeja:** guarda só o endereço dos arquivos. Eles continuam onde estavam, e o que você arrasta para fora é uma cópia.

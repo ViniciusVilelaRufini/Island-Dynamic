@@ -1,15 +1,15 @@
-"""Suggests short replies to a message that arrived. Claude only writes them here: it has no tools, and nothing is sent."""
+"""Suggests short replies to a message that arrived. The AI only writes them here: it has no tools, and nothing is sent."""
 from __future__ import annotations
 
 import json
 import logging
 import re
-import subprocess
 import threading
 
 from PySide6.QtCore import QThread, Signal
 
-from faceid.voice import WORK, VoiceError, claude_exe, clean_environment
+from . import texto
+from .voice import VoiceError
 
 LIMIT = 40  # seconds
 RULES = """\
@@ -27,11 +27,6 @@ Responda só com uma lista JSON de 3 textos.\
 MAIL_RULES = RULES.replace("mensagens de WhatsApp recebidas", "e-mails recebidos").replace("60 caracteres", "110 caracteres").replace(
     "o nome da conversa e as últimas mensagens recebidas, da mais antiga para a mais nova", "quem escreveu e o e-mail, com o assunto").replace(
     "respostas para a última", "respostas curtas")
-
-
-def command(mail: bool = False) -> list[str]:
-    return [claude_exe(), "-p", "--model", "haiku", "--system-prompt", MAIL_RULES if mail else RULES, "--tools", "", "--strict-mcp-config",
-            "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence", "--output-format", "text"]
 
 
 def parse(answer: str) -> list[str]:
@@ -69,22 +64,18 @@ class Suggestions(QThread):
         if self._process and self._process.poll() is None:
             self._process.kill()
 
+    def _started(self, process) -> None:
+        self._process = process
+        if self._stop.is_set():
+            process.kill()
+
     def run(self) -> None:
         texts = []
         try:
-            WORK.mkdir(parents=True, exist_ok=True)
-            self._process = subprocess.Popen(
-                command(self.mail), cwd=WORK, env=clean_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-                creationflags=subprocess.CREATE_NO_WINDOW)
-            if self._stop.is_set():
-                self._process.kill()
             asked = json.dumps({"conversa": self.who, "mensagens": self.messages}, ensure_ascii=False)
-            texts = parse(self._process.communicate(asked, timeout=LIMIT)[0])
-        except (OSError, VoiceError, subprocess.TimeoutExpired) as e:
-            logging.warning("suggestions: %s", type(e).__name__)  # never the message
-            if self._process:
-                self._process.kill()
+            texts = parse(texto.write(MAIL_RULES if self.mail else RULES, asked, self._started, limit=LIMIT, most=60000))
+        except VoiceError as e:
+            logging.warning("suggestions: %s", e)  # never the message
         if not self._stop.is_set():
             logging.info("suggestions: %d", len(texts))
             self.found.emit(texts)
